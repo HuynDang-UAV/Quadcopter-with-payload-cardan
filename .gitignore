@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+.pytest_cache/
+
+# Large data (4+ GB raw CSV, 1+ GB normalized NPZ) - keep out of git
+Dataset_Simulink_Auto/
+norm_dataset/*
+!norm_dataset/norm_stats.json
+
+# Model checkpoints / exports
+checkpoints*/
+*.pt
+*.pth
+*.onnx
+*.ckpt
+
+# Runtime logs
+collector_logs/
+*.log
+
+# MATLAB / Simulink caches and autosaves
+*.slxc
+slprj/
+*.asv
+*.autosave
+*.mexw64
+*.mexa64
+*.mat
+
+# MATLAB / Simulink / data-collection sources (not part of TCN training repo)
+*.m
+*.slx
++bus_conv_fcns/
+auto_collect_uav_dataset.py
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Claude Code local
+.claude/settings.local.json
