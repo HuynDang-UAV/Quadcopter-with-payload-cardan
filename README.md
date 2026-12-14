@@ -71,7 +71,7 @@ mô-men tĩnh, TCN đóng góp ở giai đoạn cất cánh. Bài học khác: c
 Mục tiêu: bay càng nhiều, mô hình càng tốt, vẫn lấy TCN làm gốc, có cơ chế không làm hỏng mô hình đang chạy.
 
 0. Hạ tầng champion/challenger (bundle bất biến, tập vàng, chế độ bóng, bay thử, rollback).
-1. Chẩn đoán độ lợi vòng (Jacobian đầu ra theo `tau_raw`), kiểm vật lý `tau_ff = r x T_psi`, thử cấp `tau_total` thay `tau_raw`.
+1. Chẩn đoán độ lợi vòng (đã làm offline: vòng hồi tiếp dương đi qua `sp_eff`, không phải `tau_raw`; độ lợi vòng khoảng `gain x 1,0-1,5`, nên cửa sổ gain 0,5-0,7) và kiểm vật lý `tau_ff = r x T_psi` (đã làm: khớp nhãn tĩnh 4-6 %, giảm 81-93 % mô-men so với không bù).
 2. Cỗ máy thu thập: mỗi chuyến bay ngẫu nhiên hoá `mp, L, lx, ly` và gain, log đi thẳng vào tiền xử lý.
 3. Tách nhãn thành phần động, huấn luyện có phạt độ nhạy và chưng cất từ champion; đầu ước lượng `(lx, ly, mp)`.
 4. (Tùy chọn) huấn luyện khép kín trong mô phỏng khả vi.
