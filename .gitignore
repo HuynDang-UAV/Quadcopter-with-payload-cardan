@@ -9,8 +9,8 @@ env/
 
 # Large data (4+ GB raw CSV, 1+ GB normalized NPZ) - keep out of git
 Dataset_Simulink_Auto/
-norm_dataset/*
-!norm_dataset/norm_stats.json
+Training/norm_dataset/*
+!Training/norm_dataset/norm_stats.json
 
 # Model checkpoints / exports
 checkpoints*/
@@ -47,3 +47,16 @@ desktop.ini
 
 # Claude Code local
 .claude/settings.local.json
+
+# --- added 2026-12-14 (publishing the thesis repo): keep data, logs and course material out of git ---
+Dataset_Simulink_Auto_*/
+collector_logs/
+matlab_simulink_log/*
+!matlab_simulink_log/VERSION_LOG.md
+Training/norm_dataset*/*
+!Training/norm_dataset*/norm_stats.json
+*.npz
+*.docx
+*.slxc
+slprj/
+__pycache__/

@@ -16,8 +16,8 @@ Các nâng cấp chính ở phiên bản v2.3 (đồng bộ schema v3.0):
   6. Stratified source-file split (có gom tầng đơn lẻ) + float64 train-only stats
      + soft_tanh bounded input clipping + xuất JSON chuẩn RFC 8259 (allow_nan=False).
 
-Vị trí đặt file khuyến nghị:
-    D:\8_File_Do_An\Do_An_Robot_AI\Quad_Pay_SMC_Adaptive_TCN_V2\preprocess_dataset_v2.py
+Vị trí: <project_root>\Training\preprocess_dataset_v2.py (cùng thư mục với dynamics_torch.py;
+dữ liệu thô ở <project_root>\Dataset_Simulink_Auto, file tham số <project_root>\Collect__InitParam_V2.m).
 """
 
 import argparse
@@ -35,9 +35,10 @@ import torch
 from scipy.signal import butter, savgol_filter, sosfiltfilt
 
 # Đảm bảo import được dynamics_torch.py nằm cùng thư mục dự án
-PROJECT_DIR = Path(__file__).resolve().parent
-if str(PROJECT_DIR) not in sys.path:
-    sys.path.insert(0, str(PROJECT_DIR))
+TRAINING_DIR = Path(__file__).resolve().parent      # <project_root>/Training (dynamics_torch.py, norm_dataset*, checkpoints*)
+PROJECT_ROOT = TRAINING_DIR.parent                  # <project_root> (Dataset_Simulink_Auto, Collect__InitParam_V2.m)
+if str(TRAINING_DIR) not in sys.path:
+    sys.path.insert(0, str(TRAINING_DIR))
 
 from dynamics_torch import quad_payload_dynamics  # noqa: E402
 
@@ -53,7 +54,7 @@ VALID_X_CLIP_MODES = ("hard", "tanh", "soft_tanh")
 
 @dataclass
 class QuadPhysicalParams:
-    """Tham số vật lý danh định của UAV X500 (đồng bộ từ Copy_of_InitParam_v2.m nếu có)."""
+    """Tham số vật lý danh định của UAV X500 (đồng bộ từ Collect__InitParam_V2.m nếu có)."""
     mq: float = 2.075
     mp_nom: float = 0.0
     lx_nom: float = 0.0
@@ -112,6 +113,13 @@ class PhysicsQCConfig:
     dead_target_std_eps: float = 1e-6   # Ngưỡng nhận diện kênh target chết (hằng số)
     dead_target_std_fallback: float = 1.0  # Giá trị y_std an toàn thay cho 1e-4
     y_std_floor: float = 1e-3
+    # Swing-sensor QC (val_alpha/val_beta/val_d_*): physically impossible signatures of a dead or frozen payload state
+    enable_swing_sensor_qc: bool = True
+    swing_dead_eps: float = 1e-9            # |alpha|,|beta|,|d_alpha|,|d_beta| all below this = exactly-zero state
+    swing_dead_min_run_s: float = 1.0       # zero state for >= this long while logged = dead sensor / locked joint
+    swing_frozen_rate_eps: float = 1e-6     # |d_alpha|,|d_beta| below this = no swing motion at all
+    swing_frozen_min_angle_rad: float = 0.0349  # ~2 deg: frozen at a non-trivial angle (payload resting / entangled)
+    swing_frozen_min_run_s: float = 1.0
 
 
 # Single source of truth cho mặc định CLI
@@ -529,14 +537,39 @@ def extract_clean_airborne_segments(
         & (np.abs(v_db) <= qc_cfg.max_dswing_rads)
     )
 
+    # Swing-sensor QC: a payload hanging from a UAV never has all four swing states exactly zero for >= 1 s, nor sits
+    # motionless at a non-zero angle. Both signatures were found in the raw data (val_* logged as 0 for whole files;
+    # payload resting at a fixed angle after landing) and make the labels inconsistent with the rod dynamics.
+    sensor_ok = np.ones(len(df), dtype=bool)
+    dead_bad = np.zeros(len(df), dtype=bool)
+    frozen_bad = np.zeros(len(df), dtype=bool)
+    if qc_cfg.enable_swing_sensor_qc:
+        eps, reps = qc_cfg.swing_dead_eps, qc_cfg.swing_frozen_rate_eps
+        dead = (np.abs(v_alpha) < eps) & (np.abs(v_beta) < eps) & (np.abs(v_da) < eps) & (np.abs(v_db) < eps)
+        frozen = (
+            (np.abs(v_da) < reps) & (np.abs(v_db) < reps)
+            & (np.maximum(np.abs(v_alpha), np.abs(v_beta)) >= qc_cfg.swing_frozen_min_angle_rad)
+        )
+        for mask, min_s, bad in (
+            (dead & finite_mask, qc_cfg.swing_dead_min_run_s, dead_bad),
+            (frozen & finite_mask, qc_cfg.swing_frozen_min_run_s, frozen_bad),
+        ):
+            n_min = max(1, int(round(min_s * win_cfg.fs_hz)))
+            for run_s, run_e in contiguous_true_runs(mask):
+                if run_e - run_s >= n_min:
+                    bad[run_s:run_e] = True
+        sensor_ok = ~(dead_bad | frozen_bad)
+
     air_finite = finite_mask & airborne_mask
+    qc_counters["dropped_frames_swing_dead"] = qc_counters.get("dropped_frames_swing_dead", 0) + int(np.sum(air_finite & u1_ok & dead_bad))
+    qc_counters["dropped_frames_swing_frozen"] = qc_counters.get("dropped_frames_swing_frozen", 0) + int(np.sum(air_finite & u1_ok & frozen_bad & ~dead_bad))
     qc_counters["dropped_frames_att"] += int(np.sum(air_finite & ~att_ok))
     qc_counters["dropped_frames_rate"] += int(np.sum(air_finite & ~rate_ok))
     qc_counters["dropped_frames_acc"] += int(np.sum(air_finite & ~acc_ok))
     qc_counters["dropped_frames_u1"] += int(np.sum(air_finite & ~u1_ok))
     qc_counters["dropped_frames_swing"] += int(np.sum(air_finite & ~swing_ok))
 
-    valid_mask = air_finite & att_ok & rate_ok & acc_ok & u1_ok & swing_ok
+    valid_mask = air_finite & att_ok & rate_ok & acc_ok & u1_ok & swing_ok & sensor_ok
 
     # 4. Ngắt đoạn tại bước nhảy thời gian bất thường
     time_arr = df["time"].to_numpy(dtype=np.float64)
@@ -1255,6 +1288,9 @@ def build_dataset(args: argparse.Namespace) -> None:
         max_angular_accel_rads2=args.max_angular_accel_rads2,
         max_position_error_m=args.max_position_error_m,
         y_std_floor=args.y_std_floor,
+        enable_swing_sensor_qc=not args.no_swing_sensor_qc,
+        swing_dead_min_run_s=args.swing_dead_min_run_s,
+        swing_frozen_min_run_s=args.swing_frozen_min_run_s,
     )
     validate_configs(win_cfg, qc_cfg, args.val_ratio, args.test_ratio)
 
@@ -1563,10 +1599,10 @@ def build_dataset(args: argparse.Namespace) -> None:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Preprocess UAV-Payload dataset v2.3")
     parser.add_argument(
-        "--raw_dir", type=str, default=str(PROJECT_DIR / "Dataset_Simulink_Auto")
+        "--raw_dir", type=str, default=str(PROJECT_ROOT / "Dataset_Simulink_Auto")
     )
-    parser.add_argument("--out_dir", type=str, default=str(PROJECT_DIR / "norm_dataset"))
-    parser.add_argument("--init_param", type=str, default=str(PROJECT_DIR / "Copy_of_InitParam_v2.m"))
+    parser.add_argument("--out_dir", type=str, default=str(TRAINING_DIR / "norm_dataset"))
+    parser.add_argument("--init_param", type=str, default=str(PROJECT_ROOT / "Collect__InitParam_V2.m"))
     parser.add_argument("--fs_hz", type=float, default=DEFAULT_WIN_CFG.fs_hz)
     parser.add_argument("--fast_len", type=int, default=DEFAULT_WIN_CFG.fast_len)
     parser.add_argument("--slow_len", type=int, default=DEFAULT_WIN_CFG.slow_len)
@@ -1622,6 +1658,10 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=DEFAULT_QC_CFG.max_position_error_m,
     )
+    parser.add_argument("--no_swing_sensor_qc", action="store_true",
+                        help="disable the dead/frozen swing-sensor gates (reproduces the pre-QC dataset)")
+    parser.add_argument("--swing_dead_min_run_s", type=float, default=DEFAULT_QC_CFG.swing_dead_min_run_s)
+    parser.add_argument("--swing_frozen_min_run_s", type=float, default=DEFAULT_QC_CFG.swing_frozen_min_run_s)
     parser.add_argument("--val_ratio", type=float, default=0.15)
     parser.add_argument("--test_ratio", type=float, default=0.15)
     parser.add_argument("--seed", type=int, default=42)

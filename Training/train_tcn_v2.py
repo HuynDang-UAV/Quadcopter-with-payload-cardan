@@ -1,36 +1,30 @@
 """
-train_tcn_v3.py
-Huấn luyện Dual-Rate Causal TCN v3 + Physics-Context FiLM + Hook-Offset Bottleneck
-cho UAV mang tải treo (125 Hz).
+train_tcn_v2.py  (was train_tcn_v4.py; self-contained: train_tcn_v1 (ex-v3) code base + v4 additions; does NOT import train_tcn_v1)
 
-Các cải tiến cốt lõi từ v2 -> v3:
-  1. Physics Loss chuẩn hệ tọa độ & khai thác cấu trúc dynamics_torch.py:
-     - Chuyển đổi khả vi chính xác Yaw-Free <-> Inertial NED bằng psi, dpsi từ physics_state.
-     - Khai thác B_{6:8,:} == 0 và M_{6:8,6:8} = diag(mp*l^2, mp*l^2*cos^2(alpha_I))
-       để tính trực tiếp ddq_{6:8} từ physics_state (không cần solve_ex 8x8 hay cond).
-  2. Single Source of Truth từ norm_stats.json & giải chuẩn hóa unnormalize_x chính xác:
-     - Đọc physical_params, window_config (fs_hz, fast_len, slow_len, slow_stride,
-       x_clip, x_clip_mode, soft_clip_knee_ratio) trực tiếp từ norm_stats.json.
-     - Nghịch đảo chính xác soft_tanh/tanh trước khi giải chuẩn hóa X; sửa fallback in3 (nhân mq).
-  3. Khắc phục lệch lấy mẫu episode & Hook-Offset Auxiliary Bottleneck:
-     - Sqrt-Balanced Episode Sampling (p_e ~ N_e^alpha, alpha=0.5).
-     - Nhánh phụ offset_head ước lượng (lx, ly) từ 5s lịch sử nhánh chậm (hs),
-       đưa vào torque_head cùng trạng thái lắc để tách bạch moment tĩnh & động.
-  4. Kiến trúc điều kiện hóa vật lý & dự đoán đa horizon có cấu trúc:
-     - Gated Dual-Rate Fusion + Physics-Context FiLM (khởi tạo đồng nhất, điều biến
-       theo [mp_hat_ratio, L_declared_ratio]).
-     - Đầu ra torque dạng Base (H=0) + Residual (Delta tau_h) kèm loss nhất quán độ dốc.
-     - HUBER_DELTA_TAU = 1.0, trọng số horizon ưu tiên quanh H=4, Model EMA (decay=0.995).
-  5. IncrementalStreamingONNXWrapper thực sự O(1):
-     - Duy trì ring-buffer cho từng lớp conv, chỉ tính đúng các tap dilation ở mỗi tick 125 Hz,
-       kèm kiểm chứng tương đương < 1e-5 với PyTorch và ONNX Runtime.
-  6. Giới hạn an toàn triển khai & tiêu chí chọn model mở rộng:
-     - DEPLOYMENT_TAU_MAX_NM = 1.25 N.m, DEPLOYMENT_TAU_SLEW_NM_PER_S = 12.0 N.m/s.
-     - Mở rộng val_score (gồm torque, swing angle, swing rate và cold-start) và phân tầng
-       test theo L, offset, mp và trajectory_type 1..6.
-  7. Sửa lỗi kỹ thuật phụ:
-     - Dọn fallback load_payload_dynamics(), hợp nhất WarmupCosineLR bằng LambdaLR,
-       và xuất JSON chuẩn RFC 8259 (_sanitize_for_json + allow_nan=False).
+v3 base (sections 1-7, unchanged unless listed below): utilities, EMA, scheduler, causal TCN blocks, DualRateCausalTCNv3,
+O(1) streaming / ONNX wrapper, GPU-resident episode store, yaw-free <-> inertial transforms, physics sanity check,
+dataset loader, v3 evaluation / strata, checkpoint helpers, streaming + ONNX verification, deployment safety wrapper.
+The v3 CLI/main (section 8 of train_tcn_v1.py, ex train_tcn_v3.py) is replaced by the v4 entry point (section 13); train_tcn_v1.py itself
+is untouched and still runnable.
+
+Edits applied to the v3 code (all backward compatible with DualRateCausalTCNv3):
+  - model.ctx_idx drives the physics context of the streaming / ONNX wrappers (v3: [mp_idx, l_idx], v4: 7 channels).
+  - HEAD_OUTPUT_NAMES + `tag` argument in the ONNX / verification helpers; generic count_analytical_macs.
+  - build_checkpoint_payload(checkpoint_version=...), evaluate_test_strata(eval_fn=...).
+
+v4 additions (sections 9-13):
+  A. State learning that follows BOTH the dynamics and norm_dataset:
+     - supervised Huber loss on [alpha, beta, d_alpha, d_beta] (yaw-free) against norm_dataset labels;
+     - rod-direction prior alpha0/beta0 from the dataset input T_psi (rod force on the UAV) as feature + learnable skip;
+     - ONE dynamics_torch evaluation at the predicted state per batch -> (i) swing-row Euler-Lagrange residual,
+       (ii) attitude torque decoded as W^-1(Q_full - Q_nom), (iii) swing-damping reference; all differentiable;
+     - kinematic consistency d(angle)/dt ~ rate between two predictions 4 steps apart.
+  B. Compensation of the CoG shift caused by large swing:
+     - tau_comp head structured as -(r_hook x T_rod)_xy = swing-lever term (lz * horizontal rod force) +
+       static CoG term (hook offset * vertical rod force) + learned dynamic remainder, multi-horizon (0..80 ms);
+     - swing-damping acceleration reference a_damp (feedback linearisation of the payload rows of dynamics_torch,
+       critically damped, soft-saturated) as extra multi-horizon output;
+     - diagnostics: combined UAV+payload CoG shift, swing-acc residual vs GT-state floor.
 """
 
 import argparse
@@ -41,7 +35,7 @@ import random
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
@@ -51,13 +45,13 @@ import torch.nn.functional as F
 # ==============================================================================
 # USER CONFIGURATION
 # ==============================================================================
-PROJECT_DIR = Path(__file__).resolve().parent                      # Thư mục gốc chứa script hiện tại (dùng để tạo đường dẫn tương đối an toàn)
-if str(PROJECT_DIR) not in sys.path:                               # Kiểm tra thư mục dự án đã nằm trong PYTHONPATH chưa
-    sys.path.insert(0, str(PROJECT_DIR))                           # Ưu tiên import các module nội bộ của dự án trước thư viện ngoài
+TRAINING_DIR = Path(__file__).resolve().parent                      # Thư mục Training/ chứa script hiện tại (dùng để tạo đường dẫn tương đối an toàn)
+if str(TRAINING_DIR) not in sys.path:                               # Kiểm tra thư mục dự án đã nằm trong PYTHONPATH chưa
+    sys.path.insert(0, str(TRAINING_DIR))                           # Ưu tiên import các module nội bộ của dự án trước thư viện ngoài
 
-DATASET_PATH = PROJECT_DIR / "norm_dataset" / "norm_dataset.npz"   # Đường dẫn file dữ liệu chuỗi thời gian đã chuẩn hóa (.npz)
-STATS_PATH = PROJECT_DIR / "norm_dataset" / "norm_stats.json"      # File thống kê chuẩn hóa (mean/std) và thông số vật lý thực của dataset
-OUTPUT_DIR = PROJECT_DIR / "checkpoints_v3"                        # Thư mục lưu checkpoint, log và kết quả đánh giá (nên đổi tên khi thử nghiệm mới)
+DATASET_PATH = TRAINING_DIR / "norm_dataset_v3_nodrag" / "norm_dataset.npz"   # v2d (2026-12-12): same episodes/split as V3 and GRU, 19 inputs (v2 layout); v2c used norm_dataset_qc -> Đường dẫn file dữ liệu chuỗi thời gian đã chuẩn hóa (.npz)
+STATS_PATH = TRAINING_DIR / "norm_dataset_v3_nodrag" / "norm_stats.json"      # v2d (v2c: norm_dataset_qc) -> File thống kê chuẩn hóa (mean/std) và thông số vật lý thực của dataset
+OUTPUT_DIR = TRAINING_DIR / "checkpoints_v2d"                        # v2d (the baseline v2c folder must stay untouched, rule 8) -> Thư mục lưu checkpoint, log và kết quả đánh giá (nên đổi tên khi thử nghiệm mới)
 RESUME_CHECKPOINT: Optional[Path] = None                           # Đường dẫn file .pt/.pth nếu muốn train tiếp; None = train mới từ đầu
 RESET_PATIENCE_ON_RESUME = False                                   # True = reset bộ đếm early stopping về 0 khi resume; False = giữ nguyên bộ đếm cũ
 
@@ -458,6 +452,7 @@ class DualRateCausalTCNv3(nn.Module):
         self.h0_idx = self.horizons.index(0)
         self.mp_idx = int(mp_idx)
         self.l_idx = int(l_idx)
+        self.ctx_idx = [self.mp_idx, self.l_idx]
 
         self.fast_encoder = CausalTCNEncoder(self.in_dim, self.fast_ch, self.fast_dilations, self.kernel_size, dropout)
         self.slow_encoder = CausalTCNEncoder(self.in_dim, self.slow_ch, self.slow_dilations, self.kernel_size, dropout)
@@ -653,7 +648,7 @@ class StreamingDualRateTCN:
         phase = self.tick % self.slow_stride
         hs = self.slow_streams[phase].step(x_t).unsqueeze(0)
         self.tick += 1
-        phys_ctx = torch.stack([x_t[self.model.mp_idx], x_t[self.model.l_idx]], dim=-1).unsqueeze(0)
+        phys_ctx = x_t[list(self.model.ctx_idx)].unsqueeze(0)
         tau_pred, payload_pred, offset_pred = self.model.forward_heads(hf, hs, phys_ctx)
         return tau_pred[0], payload_pred[0], offset_pred[0]
 
@@ -714,6 +709,7 @@ class IncrementalStreamingONNXWrapper(nn.Module):
 
         register_encoder_params(model.fast_encoder, "fast", self.fast_specs)
         register_encoder_params(model.slow_encoder, "slow", self.slow_specs)
+        self.register_buffer("ctx_index", torch.tensor(list(model.ctx_idx), dtype=torch.long))
         self.num_fast_bufs = len(self.fast_specs)
         self.num_slow_bufs = len(self.slow_specs)
 
@@ -801,7 +797,8 @@ class IncrementalStreamingONNXWrapper(nn.Module):
         in_names = ["x_t", "slow_phase"]
         in_names += [f"fast_buf_{i}" for i in range(self.num_fast_bufs)]
         in_names += [f"slow_buf_{i}" for i in range(self.num_slow_bufs)]
-        out_names = ["tau_pred_norm", "payload_pred_norm", "offset_pred_norm", "slow_phase_next"]
+        head_names = list(getattr(self.model, "HEAD_OUTPUT_NAMES", ("tau_pred_norm", "payload_pred_norm", "offset_pred_norm")))
+        out_names = head_names + ["slow_phase_next"]
         out_names += [f"fast_buf_{i}_next" for i in range(self.num_fast_bufs)]
         out_names += [f"slow_buf_{i}_next" for i in range(self.num_slow_bufs)]
         return in_names, out_names
@@ -832,7 +829,7 @@ class IncrementalStreamingONNXWrapper(nn.Module):
         ]
         next_phase = torch.remainder(slow_phase + 1, self.slow_stride)
 
-        phys_ctx = torch.stack([x_t[:, self.model.mp_idx], x_t[:, self.model.l_idx]], dim=-1)
+        phys_ctx = torch.index_select(x_t, 1, self.ctx_index)
         tau_pred, payload_pred, offset_pred = self.model.forward_heads(hf, hs, phys_ctx)
         return (tau_pred, payload_pred, offset_pred, next_phase, *fast_next_bufs, *slow_next_bufs)
 
@@ -927,22 +924,9 @@ def count_analytical_macs(model: DualRateCausalTCNv3, fast_len: int, slow_len: i
     fb, fs = enc_macs(model.fast_encoder, fast_len)
     sb, ss = enc_macs(model.slow_encoder, slow_len)
     head_macs = 0
-    head_modules: List[nn.Module] = [
-        model.fast_proj,
-        model.slow_proj,
-        model.fusion_gate,
-        model.physics_film,
-        model.offset_head,
-        model.payload_head,
-        model.torque_trunk,
-        model.torque_base_head,
-    ]
-    if model.torque_res_head is not None:
-        head_modules.append(model.torque_res_head)
-    for mod in head_modules:
-        for m in mod.modules():
-            if isinstance(m, nn.Linear):
-                head_macs += m.in_features * m.out_features
+    for name, m in model.named_modules():
+        if isinstance(m, nn.Linear) and not name.startswith(("fast_encoder", "slow_encoder")):
+            head_macs += m.in_features * m.out_features
     return fb + sb + head_macs, fs + ss + head_macs
 
 
@@ -1205,14 +1189,14 @@ class GPUResidentEpisodeStore:
 
 def load_payload_dynamics():
     """Nạp quad_payload_dynamics từ dynamics_torch.py nằm cùng thư mục dự án."""
-    if str(PROJECT_DIR) not in sys.path:
-        sys.path.insert(0, str(PROJECT_DIR))
+    if str(TRAINING_DIR) not in sys.path:
+        sys.path.insert(0, str(TRAINING_DIR))
     try:
         from dynamics_torch import quad_payload_dynamics
         return quad_payload_dynamics, "dynamics_torch"
     except ModuleNotFoundError as exc:
         raise ModuleNotFoundError(
-            f"Không tìm thấy module 'dynamics_torch.py' trong {PROJECT_DIR}. "
+            f"Không tìm thấy module 'dynamics_torch.py' trong {TRAINING_DIR}. "
             "Physics-informed training và sanity check yêu cầu dynamics_torch.py."
         ) from exc
 
@@ -1803,6 +1787,9 @@ def load_dataset_splits(npz_path: Path, json_path: Optional[Path]) -> Dict[str, 
         "test": (te_x, te_y),
         "train_taut": tr_taut,
         "val_taut": va_taut,
+        "train_ids": train_ids,
+        "val_ids": val_ids,
+        "test_ids": test_ids,
         "test_taut": te_taut,
         "train_in3": tr_in3,
         "val_in3": va_in3,
@@ -2075,6 +2062,7 @@ def evaluate_test_strata(
     active_tau: Sequence[int],
     sample_rate_hz: float,
     horizon_weights: np.ndarray,
+    eval_fn: Optional[Callable[[torch.Tensor, str], Dict[str, Any]]] = None,
 ) -> Dict[str, Dict[str, Any]]:
     """Báo cáo phân tầng tập test theo L, hook offset, khối lượng tải mp và trajectory_type 1..6."""
     results: Dict[str, Dict[str, Any]] = {"steady": {}, "cold": {}}
@@ -2112,6 +2100,9 @@ def evaluate_test_strata(
         for group_name, mask in masks.items():
             idx = pool[mask]
             if len(idx):
+                if eval_fn is not None:
+                    results[mode][group_name] = eval_fn(idx, mode)
+                    continue
                 results[mode][group_name] = evaluate_store(
                     model,
                     store,
@@ -2147,9 +2138,10 @@ def build_checkpoint_payload(
     config_dict: Dict[str, Any],
     norm_dict: Dict[str, Any],
     val_metrics: Dict[str, Any],
+    checkpoint_version: str = "3.0",
 ) -> Dict[str, Any]:
     return {
-        "checkpoint_version": "3.0",
+        "checkpoint_version": checkpoint_version,
         "epoch": int(epoch),
         "total_epochs": int(total_epochs),
         "best_val_score": float(best_val_score),
@@ -2185,6 +2177,7 @@ def export_and_verify_streaming_onnx(
     slow_len: int,
     slow_stride: int,
     out_dir: Path,
+    tag: str = "v3",
 ) -> Dict[str, Any]:
     wrapper = IncrementalStreamingONNXWrapper(model, fast_len, slow_len, slow_stride).eval()
     stream = StreamingDualRateTCN(model, fast_len, slow_len, slow_stride)
@@ -2224,8 +2217,8 @@ def export_and_verify_streaming_onnx(
     dummy_x = torch.from_numpy(sample_episode_x[0]).float().view(1, -1)
     dummy_args = (dummy_x, init_phase, *init_fast_bufs, *init_slow_bufs)
 
-    onnx_path = out_dir / "dual_rate_tcn_v3_streaming.onnx"
-    init_npz_path = out_dir / "dual_rate_tcn_v3_streaming_init.npz"
+    onnx_path = out_dir / f"dual_rate_tcn_{tag}_streaming.onnx"
+    init_npz_path = out_dir / f"dual_rate_tcn_{tag}_streaming_init.npz"
     init_payload: Dict[str, np.ndarray] = {"slow_phase": init_phase.cpu().numpy()}
     for i, b in enumerate(init_fast_bufs):
         init_payload[f"fast_buf_{i}"] = b.cpu().numpy()
@@ -2321,6 +2314,7 @@ def verify_streaming_and_benchmark(
     slow_stride: int,
     sample_rate_hz: float,
     out_dir: Path,
+    tag: str = "v3",
 ) -> Dict[str, Any]:
     model_cpu = copy.deepcopy(model).to("cpu").eval()
     stream = StreamingDualRateTCN(
@@ -2396,7 +2390,7 @@ def verify_streaming_and_benchmark(
     )
     print("=" * 78)
 
-    onnx_path = out_dir / "dual_rate_tcn_v3_batched.onnx"
+    onnx_path = out_dir / f"dual_rate_tcn_{tag}_batched.onnx"
     try:
         dummy_f = torch.zeros(1, model_cpu.in_dim, fast_len)
         dummy_s = torch.zeros(1, model_cpu.in_dim, slow_len)
@@ -2405,7 +2399,7 @@ def verify_streaming_and_benchmark(
             (dummy_f, dummy_s),
             str(onnx_path),
             input_names=["x_fast", "x_slow"],
-            output_names=["tau_pred_norm", "payload_pred_norm", "offset_pred_norm"],
+            output_names=list(getattr(model_cpu, "HEAD_OUTPUT_NAMES", ("tau_pred_norm", "payload_pred_norm", "offset_pred_norm"))),
             opset_version=17,
             dynamic_axes={"x_fast": {0: "batch"}, "x_slow": {0: "batch"}},
         )
@@ -2414,7 +2408,7 @@ def verify_streaming_and_benchmark(
         print(f"[WARN] Không thể xuất batched ONNX ({exc}). Checkpoint PyTorch vẫn hợp lệ đầy đủ.")
 
     streaming_onnx_info = export_and_verify_streaming_onnx(
-        model_cpu, sample_episode_x, fast_len, slow_len, slow_stride, out_dir
+        model_cpu, sample_episode_x, fast_len, slow_len, slow_stride, out_dir, tag
     )
     return {
         "max_diff_cold": max_diff_cold,
@@ -2427,60 +2421,1379 @@ def verify_streaming_and_benchmark(
 
 
 # ==============================================================================
-# 8. VÒNG LẶP HUẤN LUYỆN CHÍNH (EMA + HỖ TRỢ RESUME)
+# 9. V4 CONFIGURATION (new in v4; everything above this line is the v3 code base)
+# ==============================================================================
+V4_OUTPUT_DIR = TRAINING_DIR / "checkpoints_v2d"   # v2d run on the Collect V2 split (v2c baseline folder: checkpoints_v2c, never overwrite)
+V4_EPOCHS = 100                   # v2d: 100 epochs as V3 and GRU v1 (v2c used 70); original note: cosine schedule must be able to finish: run 1 stopped at epoch 62/120 with lr still 5e-4
+V4_LEARNING_RATE = 1.0e-3
+V4_PATIENCE = 40
+V4_PHYSICS_RAMP_EPOCHS = 3
+
+V4_W_STATE = 1.0                  # supervised loss on [alpha, beta, d_alpha, d_beta] (primary target)
+V4_W_TAU = 0.5                    # multi-horizon attitude compensation torque (tau_comp_x, tau_comp_y)
+V4_W_DAMP = 0.2                   # multi-horizon swing-damping acceleration reference (a_damp_x, a_damp_y)
+V4_W_SLOPE = 0.15                 # torque slope consistency across horizons
+V4_W_OFFSET = 0.0                 # optional supervision of the hook-offset latent (lx, ly); 0 = latent trained only through tau
+V4_W_PHYS_ACC = 0.3               # swing-row Euler-Lagrange residual evaluated at the predicted swing state
+V4_W_PHYS_TAU = 0.1               # tau decoded from the predicted state through W^-1 (Q_full - Q_nom)
+V4_W_PHYS_DAMP = 0.1              # swing-damping reference evaluated at the predicted state through dynamics_torch
+V4_W_KINEMATIC = 0.1              # d(angle)/dt consistency between two predictions KIN_LAG steps apart
+V4_KINEMATIC_LAG_STEPS = 4        # 4 steps = 32 ms at 125 Hz
+V4_KINEMATIC_BATCH_FRACTION = 0.25
+V4_ACCEL_LOSS_SCALE = 5.0         # rad/s^2, normalisation of the swing-acceleration residual
+V4_W_TAU_SCORE = 0.5              # checkpoint score: weight of tau RMSE
+V4_W_DAMP_SCORE = 0.25            # checkpoint score: weight of a_damp RMSE
+V4_COLD_SCORE_WEIGHT = 0.25
+V4_SWING_OVERSAMPLE = 0.25        # fraction of each epoch drawn from rows with swing > V4_LARGE_SWING_DEG (rows are ~9% of data)
+V4_LARGE_SWING_DEG = 20.0
+V4_W_STATE_LARGE = 1.0            # state-loss weight = min(1 + k * amp / 45deg, cap) per sample (amp = max(|alpha|,|beta|))
+V4_W_STATE_LARGE_CAP = 3.0
+V4_ROBUST_SCORE_MIX = 0.5         # checkpoint score angle/rate term = (1-mix)*RMSE + mix*RMSE winsorised at P99
+
+# Swing-damping reference (see swing_damping_accel_ned): desired swing dynamics
+#   ddq_s* = -wn^2 q_s - 2 zeta wn dq_s,   wn = kappa * sqrt(g / L)
+# kappa = 1 keeps the natural pendulum frequency and only adds critical damping.
+DAMP_KAPPA = 1.0
+DAMP_ZETA = 1.0
+DAMP_ACCEL_MAX_MS2 = 2.5          # soft saturation (tanh) = horizontal acceleration authority of the UAV
+DAMP_DET_MIN = 1e-5               # |det(M_{swing,xy})| below this -> sample is excluded from the loss
+
+DEPLOYMENT_DAMP_ACCEL_MAX_MS2 = 2.0
+DEPLOYMENT_DAMP_SLEW_MS3 = 20.0
+
+COMP_NAMES = ("tau_comp_x", "tau_comp_y", "a_damp_psi_x", "a_damp_psi_y")
+SWING_NAMES = ("alpha_psi", "beta_psi", "d_alpha_psi", "d_beta_psi")
+ROD_PRIOR_ID = "alpha=-asin(ey);beta=asin(ex)"
+CTX_FEATURE_NAMES = (
+    "mp_hat_ratio", "L_declared_ratio", "T_psi_x_norm", "T_psi_y_norm", "T_psi_z_norm", "att_roll", "att_pitch",
+)
+
+
+# ==============================================================================
+# 10. V4 PHYSICS UTILITIES (all differentiable, built on dynamics_torch.quad_payload_dynamics)
+# ==============================================================================
+def _atanh(u: torch.Tensor) -> torch.Tensor:
+    """atanh via log1p (aten::atanh is not exportable to ONNX opset 17); |u| must be < 1."""
+    return 0.5 * (torch.log1p(u) - torch.log1p(-u))
+
+
+def unnormalize_x_torch(
+    z: torch.Tensor,
+    mean: torch.Tensor,
+    std: torch.Tensor,
+    x_clip: float,
+    x_clip_mode: str,
+    soft_clip_knee_ratio: float,
+) -> torch.Tensor:
+    """Torch twin of unnormalize_x(): inverts soft_tanh / tanh clipping, then z * std + mean."""
+    if x_clip > 0.0:
+        if x_clip_mode == "soft_tanh":
+            knee = x_clip * soft_clip_knee_ratio
+            margin = max(x_clip - knee, 1e-8)
+            abs_z = z.abs()
+            u = ((abs_z - knee) / margin).clamp(0.0, 1.0 - 1e-6)
+            z_soft = torch.sign(z) * (knee + margin * _atanh(u))
+            z = torch.where(abs_z > knee, z_soft, z)
+        elif x_clip_mode == "tanh":
+            z = x_clip * _atanh((z / x_clip).clamp(-(1.0 - 1e-6), 1.0 - 1e-6))
+        elif x_clip_mode != "hard":
+            raise ValueError(f"Unsupported x_clip_mode: {x_clip_mode}")
+    return z * std + mean
+
+
+def sanitize_in3_for_dynamics(in3: torch.Tensor, limits: Dict[str, float]) -> torch.Tensor:
+    """Clamp per-sample physical parameters [mq, mp, lx, ly, lz, l, g, Ixx, Iyy, Izz] into safe ranges."""
+    min_l = float(limits.get("min_rope_length", 0.2))
+    max_l = float(limits.get("max_rope_length", 3.0))
+    out = torch.nan_to_num(in3, nan=0.0, posinf=0.0, neginf=0.0).clone()
+    out[:, 0] = out[:, 0].clamp(0.1, 100.0)
+    out[:, 1] = out[:, 1].clamp(PHYSICS_DEFAULTS["min_mp_kg"], 10.0)
+    out[:, 2:5] = out[:, 2:5].clamp(-1.0, 1.0)
+    out[:, 5] = out[:, 5].clamp(min_l, max_l)
+    out[:, 6] = out[:, 6].clamp(1.0, 20.0)
+    out[:, 7:10] = out[:, 7:10].clamp(1e-5, 10.0)
+    return out
+
+
+def in3_is_physical(in3: torch.Tensor, limits: Dict[str, float]) -> torch.Tensor:
+    min_l = float(limits.get("min_rope_length", 0.2))
+    max_l = float(limits.get("max_rope_length", 3.0))
+    return (
+        torch.isfinite(in3).all(dim=1)
+        & (in3[:, 0] > 0.0)
+        & (in3[:, 1] > PHYSICS_DEFAULTS["min_mp_kg"])
+        & (in3[:, 5] >= min_l * 0.5)
+        & (in3[:, 5] <= max_l * 1.5)
+        & (in3[:, 6] > 0.0)
+    )
+
+
+def rotate_ned_xy_to_yaw_free(a_ned: torch.Tensor, psi: torch.Tensor) -> torch.Tensor:
+    """a_psi = R_z(-psi) a_ned for horizontal vectors (same convention as yaw_free_to_inertial_swing_torch)."""
+    c, s = torch.cos(psi), torch.sin(psi)
+    return torch.stack([c * a_ned[..., 0] + s * a_ned[..., 1], -s * a_ned[..., 0] + c * a_ned[..., 1]], dim=-1)
+
+
+def swing_damping_desired_accel(
+    q_swing: torch.Tensor,
+    dq_swing: torch.Tensor,
+    gravity: torch.Tensor,
+    rope_len: torch.Tensor,
+    kappa: float,
+    zeta: float,
+) -> torch.Tensor:
+    """Desired swing acceleration ddq_s* = -wn^2 q_s - 2 zeta wn dq_s with wn = kappa sqrt(g/L)."""
+    wn = kappa * torch.sqrt(gravity / rope_len)
+    return -(wn * wn).unsqueeze(-1) * q_swing - (2.0 * zeta * wn).unsqueeze(-1) * dq_swing
+
+
+def swing_damping_accel_ned(
+    mass: torch.Tensor,
+    coriolis: torch.Tensor,
+    gravity_vec: torch.Tensor,
+    q_swing: torch.Tensor,
+    dq_swing: torch.Tensor,
+    dq_state: torch.Tensor,
+    gravity: torch.Tensor,
+    rope_len: torch.Tensor,
+    kappa: float,
+    zeta: float,
+    a_max: Optional[float],
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """
+    Swing-dynamics inversion (feedback linearisation of the payload rows 6:8 of dynamics_torch).
+
+    Euler-Lagrange swing rows:  M_ss ddq_s + M_sx a_xy + (M_s,rest ddq_rest) + C_s dq + G_s = 0.
+    Impose ddq_s = ddq_s* (critically damped) and solve the 2x2 system for the horizontal UAV
+    acceleration a_xy (NED, vertical/attitude accelerations taken as zero):
+
+        a_xy = -M_sx^{-1} ( M_ss ddq_s* + C_s dq + G_s ),   M_sx = M[6:8, 0:2]
+
+    For a point-mass rod pendulum det(M_sx) = mp^2 l^2 cos^2(alpha) cos(beta).
+    Returns (a_ned (...,2) soft-saturated to +-a_max, ok-mask (...,)). The 2x2 inverse is closed form
+    so that gradients stay finite when a sample is ill-conditioned (those samples are masked out).
+    """
+    c_dq_s = torch.bmm(coriolis[:, 6:8, :], dq_state.unsqueeze(-1)).squeeze(-1)
+    s_des = swing_damping_desired_accel(q_swing, dq_swing, gravity, rope_len, kappa, zeta)
+    m_ss = torch.stack([mass[:, 6, 6], mass[:, 7, 7]], dim=-1)
+    rhs = -(m_ss * s_des + c_dq_s + gravity_vec[:, 6:8])
+    a, b, c, d = mass[:, 6, 0], mass[:, 6, 1], mass[:, 7, 0], mass[:, 7, 1]
+    det = a * d - b * c
+    eps = det.new_tensor(DAMP_DET_MIN)
+    ok = det.abs() > eps
+    det_safe = torch.where(ok, det, torch.where(det < 0.0, -eps, eps))
+    a_ned = torch.stack(
+        [(d * rhs[:, 0] - b * rhs[:, 1]) / det_safe, (-c * rhs[:, 0] + a * rhs[:, 1]) / det_safe], dim=-1
+    )
+    if a_max is not None:
+        a_ned = a_max * torch.tanh(a_ned / a_max)
+    return a_ned, ok & torch.isfinite(a_ned).all(dim=-1)
+
+
+def combined_cog_offset_body(
+    swing_psi: torch.Tensor,
+    in3: torch.Tensor,
+    roll: torch.Tensor,
+    pitch: torch.Tensor,
+) -> torch.Tensor:
+    """
+    Horizontal shift (m, body x/y) of the combined UAV+payload centre of gravity from the UAV CoG:
+        d_cog = mp / (mq + mp) * (r_hook + l e_B),  e_B = rod direction in body frame.
+    Diagnostic only (not a training target): it quantifies how far the CoG moves at large swing.
+    swing_psi: (...,4) yaw-free [alpha, beta, ., .]; yaw-free and body frames differ only by roll/pitch.
+    """
+    al, be = swing_psi[..., 0], swing_psi[..., 1]
+    e_psi = torch.stack([torch.cos(al) * torch.sin(be), -torch.sin(al), torch.cos(al) * torch.cos(be)], dim=-1)
+    cp, sp, cr, sr = torch.cos(pitch), torch.sin(pitch), torch.cos(roll), torch.sin(roll)
+    x1 = cp * e_psi[..., 0] - sp * e_psi[..., 2]
+    z1 = sp * e_psi[..., 0] + cp * e_psi[..., 2]
+    e_b = torch.stack([x1, cr * e_psi[..., 1] + sr * z1, -sr * e_psi[..., 1] + cr * z1], dim=-1)
+    mq, mp, l = in3[..., 0], in3[..., 1], in3[..., 5]
+    r_hook = torch.stack([in3[..., 2], in3[..., 3], in3[..., 4]], dim=-1)
+    shift = (mp / (mq + mp).clamp_min(1e-6)).unsqueeze(-1) * (r_hook + l.unsqueeze(-1) * e_b)
+    return shift[..., :2]
+
+
+def physics_consistency_v4(
+    swing_pred_norm: torch.Tensor,
+    physics_state: torch.Tensor,
+    in3_phys: torch.Tensor,
+    y_mean: torch.Tensor,
+    y_std: torch.Tensor,
+    dyn_fn,
+    nominal_in3: torch.Tensor,
+    tau_mode: str,
+    limits: Dict[str, float],
+    damp_cfg: Dict[str, float],
+) -> Dict[str, torch.Tensor]:
+    """
+    One dynamics_torch evaluation at the PREDICTED swing state (yaw-free -> inertial NED through psi, dpsi of
+    the ground-truth UAV state) that yields three physical read-outs, all differentiable w.r.t. the prediction:
+
+      acc_pred   (B,2) rad/s^2  swing acceleration implied by the swing rows of the Euler-Lagrange equation
+                                (measured UAV accelerations as input) -> compare with acc_target
+      tau_dec    (B,2) N.m      attitude torque decoded as W^-1 (Q_full - Q_nom)[3:6]  (the dataset label recipe)
+      damp_psi   (B,2) m/s^2    swing-damping horizontal acceleration reference, yaw-free frame
+
+    Per-sample validity masks are returned instead of reduced losses so train and eval share the code path.
+    """
+    with torch.autocast(device_type=swing_pred_norm.device.type, enabled=False):
+        ym, ys = y_mean.float(), y_std.float()
+        al_lim, rt_lim = PHYSICS_DEFAULTS["max_angle_rad"], PHYSICS_DEFAULTS["max_rate_rads"]
+        acc_lim = PHYSICS_DEFAULTS["max_accel_rads2"]
+
+        sw = swing_pred_norm.float() * ys[2:6] + ym[2:6]
+        finite_sw = torch.isfinite(sw).all(dim=1)
+        sw = torch.nan_to_num(sw, nan=0.0, posinf=0.0, neginf=0.0)
+        sw = torch.stack(
+            [sw[:, 0].clamp(-al_lim, al_lim), sw[:, 1].clamp(-al_lim, al_lim),
+             sw[:, 2].clamp(-rt_lim, rt_lim), sw[:, 3].clamp(-rt_lim, rt_lim)], dim=-1,
+        )
+        st = physics_state.float()
+        finite_st = torch.isfinite(st).all(dim=1)
+        st = torch.nan_to_num(st, nan=0.0, posinf=0.0, neginf=0.0)
+        q_gt, dq_gt = st[:, 0:8], st[:, 8:16]
+        ddq_u = st[:, 16:22]
+        ddq_sw_gt = st[:, 22:24]
+        ddq = torch.cat([ddq_u, ddq_sw_gt], dim=-1)
+
+        a_i, b_i, da_i, db_i = yaw_free_to_inertial_swing_torch(sw, q_gt[:, 5], dq_gt[:, 5])
+        a_i = a_i.clamp(-al_lim, al_lim)
+        q_state = torch.cat([q_gt[:, 0:6], a_i.unsqueeze(-1), b_i.unsqueeze(-1)], dim=-1)
+        dq_state = torch.cat([dq_gt[:, 0:6], da_i.unsqueeze(-1), db_i.unsqueeze(-1)], dim=-1)
+
+        in3_raw = in3_phys.float()
+        base_ok = in3_is_physical(in3_raw, limits) & (torch.cos(a_i).abs() > 1e-3) & finite_sw & finite_st
+        in3 = sanitize_in3_for_dynamics(in3_raw, limits)
+
+        mass, cor, grav, act = dyn_fn(q_state, dq_state, in3)
+        c_dq = torch.bmm(cor, dq_state.unsqueeze(-1)).squeeze(-1)
+
+        # (1) swing rows -> implied swing acceleration
+        r68 = torch.bmm(mass[:, 6:8, :6], ddq_u.unsqueeze(-1)).squeeze(-1) + c_dq[:, 6:8] + grav[:, 6:8]
+        m_ss = torch.stack([mass[:, 6, 6], mass[:, 7, 7]], dim=-1).clamp_min(1e-6)
+        acc_raw = -r68 / m_ss
+        acc_ok = torch.isfinite(acc_raw).all(dim=1)
+        acc_pred = torch.nan_to_num(acc_raw, nan=0.0, posinf=0.0, neginf=0.0).clamp(-acc_lim, acc_lim)
+        acc_target = ddq_sw_gt.clamp(-acc_lim, acc_lim)
+
+        # (2) attitude torque decoded from the predicted state (label recipe of preprocess_dataset_v2)
+        q_full = torch.bmm(mass, ddq.unsqueeze(-1)).squeeze(-1) + c_dq + grav
+        if tau_mode == "residual":
+            nom = in3.clone()
+            nom[:, 1] = nominal_in3[1].float()
+            nom[:, 2] = nominal_in3[2].float()
+            nom[:, 3] = nominal_in3[3].float()
+            m_n, c_n, g_n, _ = dyn_fn(q_state, dq_state, nom)
+            q_nom = (
+                torch.bmm(m_n, ddq.unsqueeze(-1)).squeeze(-1)
+                + torch.bmm(c_n, dq_state.unsqueeze(-1)).squeeze(-1) + g_n
+            )
+            load = q_full[:, 3:6] - q_nom[:, 3:6]
+        else:
+            load = q_full[:, 3:6]
+        sol, info = torch.linalg.solve_ex(act[:, 3:6, 1:4], load.unsqueeze(-1))
+        tau_raw = sol.squeeze(-1)[:, :2]
+        tau_ok = (info == 0) & torch.isfinite(tau_raw).all(dim=1)
+        tau_dec = torch.nan_to_num(tau_raw, nan=0.0, posinf=0.0, neginf=0.0)
+
+        # (3) swing-damping horizontal acceleration reference at the predicted state
+        a_ned, damp_ok = swing_damping_accel_ned(
+            mass, cor, grav, q_state[:, 6:8], dq_state[:, 6:8], dq_state, in3[:, 6], in3[:, 5],
+            float(damp_cfg["kappa"]), float(damp_cfg["zeta"]), float(damp_cfg["a_max"]),
+        )
+        damp_psi = rotate_ned_xy_to_yaw_free(torch.nan_to_num(a_ned, nan=0.0), q_gt[:, 5])
+
+        return {
+            "acc_pred": acc_pred, "acc_target": acc_target, "acc_valid": base_ok & acc_ok,
+            "tau_dec": tau_dec, "tau_valid": base_ok & tau_ok,
+            "damp_psi": damp_psi, "damp_valid": base_ok & damp_ok,
+        }
+
+
+def masked_mean_loss(per_elem: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:
+    """per_elem (B,k) -> mean over k, then masked mean over the batch; zero (with grad path) if nothing valid."""
+    per = per_elem.mean(dim=1) if per_elem.dim() > 1 else per_elem
+    v = valid.float()
+    return (per * v).sum() / v.sum().clamp_min(1.0)
+
+
+@torch.no_grad()
+def compute_damping_labels(
+    store: "GPUResidentEpisodeStoreV4",
+    dyn_fn,
+    limits: Dict[str, float],
+    damp_cfg: Dict[str, float],
+    chunk: int = 32768,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Per-row swing-damping acceleration label (yaw-free frame, m/s^2) from the ground-truth state, float64."""
+    n = store.X.shape[0]
+    labels = torch.zeros((n, 2), dtype=torch.float32, device=store.device)
+    valid = torch.zeros(n, dtype=torch.bool, device=store.device)
+    for s in range(0, n, chunk):
+        e = min(n, s + chunk)
+        pv = store.physics_valid[s:e]
+        if not bool(pv.any()):
+            continue
+        st = torch.nan_to_num(store.S[s:e].double(), nan=0.0, posinf=0.0, neginf=0.0)
+        in3_raw = store.P[s:e].double()
+        in3 = sanitize_in3_for_dynamics(in3_raw, limits)
+        q, dq = st[:, 0:8], st[:, 8:16]
+        mass, cor, grav, _ = dyn_fn(q, dq, in3)
+        a_ned, ok = swing_damping_accel_ned(
+            mass, cor, grav, q[:, 6:8], dq[:, 6:8], dq, in3[:, 6], in3[:, 5],
+            float(damp_cfg["kappa"]), float(damp_cfg["zeta"]), float(damp_cfg["a_max"]),
+        )
+        a_psi = rotate_ned_xy_to_yaw_free(a_ned, q[:, 5])
+        good = pv & ok & in3_is_physical(in3_raw, limits) & (torch.cos(q[:, 6]).abs() > 1e-3)
+        labels[s:e] = torch.nan_to_num(a_psi, nan=0.0).float() * good.unsqueeze(-1).float()
+        valid[s:e] = good
+    return labels, valid
+
+
+class GPUResidentEpisodeStoreV4(GPUResidentEpisodeStore):
+    """v3 store + per-row swing-damping labels derived from dynamics_torch (needs physics_state)."""
+
+    def __init__(self, *args, dyn_fn=None, limits: Optional[Dict[str, float]] = None,
+                 damp_cfg: Optional[Dict[str, float]] = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        n = self.X.shape[0]
+        # source-episode position of every steady episode (same filters as the base constructor), for per-episode reports
+        self.steady_ep_src = [i for i, x in enumerate(args[0])
+                              if len(x) > self.max_h + 1 and (len(x) - 1 - self.max_h) >= self.min_steady_t]
+        if dyn_fn is not None and self.S is not None:
+            t0 = time.perf_counter()
+            self.A, self.A_valid = compute_damping_labels(
+                self, dyn_fn, limits or DEFAULT_PHYSICAL_PARAMS, damp_cfg or default_damp_cfg()
+            )
+            self.label_seconds = time.perf_counter() - t0
+        else:
+            self.A = torch.zeros((n, 2), dtype=torch.float32, device=self.device)
+            self.A_valid = torch.zeros(n, dtype=torch.bool, device=self.device)
+            self.label_seconds = 0.0
+
+    def build_large_swing_pool(self, deg: float) -> int:
+        """Steady rows whose label swing max(|alpha|,|beta|) exceeds `deg`; returns the pool size."""
+        amp = torch.maximum(self.Y[self.steady_idx, 2].abs(), self.Y[self.steady_idx, 3].abs())
+        self.large_idx = self.steady_idx[amp > math.radians(deg)]
+        return int(self.large_idx.numel())
+
+    def sample_epoch_indices(self, num_samples: int, cold_start_prob: float, alpha: float = EPISODE_SAMPLING_ALPHA,
+                             large_frac: float = 0.0) -> torch.Tensor:
+        """v3 episode-balanced sampling, with `large_frac` of the draws taken uniformly from the large-swing pool."""
+        pool = getattr(self, "large_idx", None)
+        n_large = int(round(num_samples * large_frac)) if (pool is not None and pool.numel() > 0) else 0
+        base = super().sample_epoch_indices(num_samples - n_large, cold_start_prob, alpha)
+        if n_large == 0:
+            return base
+        extra = pool[torch.randint(0, pool.numel(), (n_large,), device=self.device)]
+        out = torch.cat([base, extra], dim=0)
+        return out[torch.randperm(len(out), device=self.device)]
+
+    def fetch_batch_v4(self, g: torch.Tensor):
+        """(x_fast, x_slow, y_comp (B,H,4) physical, y_swing (B,4), y_offset (B,2), y_comp_mask (B,H) for damp)."""
+        xf, xs, y_tau, y_sw, y_off = self.fetch_batch(g)
+        pos = g.unsqueeze(1) + self.h_offsets.unsqueeze(0)
+        y_comp = torch.cat([y_tau, self.A[pos]], dim=-1)
+        return xf, xs, y_comp, y_sw, y_off, self.A_valid[pos]
+
+    def fetch_windows(self, g: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        fast_pos = g.unsqueeze(1) + self.fast_offsets.unsqueeze(0)
+        slow_pos = g.unsqueeze(1) + self.slow_offsets.unsqueeze(0)
+        return self.X[fast_pos].transpose(1, 2).contiguous(), self.X[slow_pos].transpose(1, 2).contiguous()
+
+
+def default_damp_cfg() -> Dict[str, float]:
+    return {"kappa": DAMP_KAPPA, "zeta": DAMP_ZETA, "a_max": DAMP_ACCEL_MAX_MS2}
+
+
+@torch.no_grad()
+def v4_physics_sanity_check(ds: Dict[str, Any], dyn_fn, device: torch.device, damp_cfg: Dict[str, float],
+                            max_episodes: int = 4) -> Dict[str, Any]:
+    """
+    float64 checks of the new v4 physics:
+      1. Swing-damping inversion identity: injecting a_xy (unsaturated) into the swing rows reproduces ddq_s*.
+      2. Conditioning of M[6:8, 0:2] against det = mp^2 l^2 cos^2(alpha) cos(beta).
+    """
+    max_identity, max_det_err, min_det, sat_frac, n_rows = 0.0, 0.0, float("inf"), 0.0, 0
+    ep_ids = [i for i, s in enumerate(ds["train_physics_state"]) if np.any(s)][:max_episodes]
+    if not ep_ids:
+        raise ValueError("v4 physics sanity check needs at least one train episode with physics_state.")
+    limits = ds["physical_params"]
+    for ep in ep_ids:
+        st = torch.from_numpy(ds["train_physics_state"][ep]).to(device=device, dtype=torch.float64)
+        in3 = torch.from_numpy(ds["train_in3"][ep]).to(device=device, dtype=torch.float64)
+        in3 = sanitize_in3_for_dynamics(in3.unsqueeze(0).expand(len(st), -1).contiguous(), limits)
+        q, dq = st[:, 0:8], st[:, 8:16]
+        mass, cor, grav, _ = dyn_fn(q, dq, in3)
+        a_ned, ok = swing_damping_accel_ned(
+            mass, cor, grav, q[:, 6:8], dq[:, 6:8], dq, in3[:, 6], in3[:, 5],
+            damp_cfg["kappa"], damp_cfg["zeta"], None,
+        )
+        ddq_u = torch.zeros((len(st), 6), dtype=torch.float64, device=device)
+        ddq_u[:, 0:2] = a_ned
+        c_dq = torch.bmm(cor, dq.unsqueeze(-1)).squeeze(-1)
+        r68 = torch.bmm(mass[:, 6:8, :6], ddq_u.unsqueeze(-1)).squeeze(-1) + c_dq[:, 6:8] + grav[:, 6:8]
+        m_ss = torch.stack([mass[:, 6, 6], mass[:, 7, 7]], dim=-1)
+        s_des = swing_damping_desired_accel(q[:, 6:8], dq[:, 6:8], in3[:, 6], in3[:, 5],
+                                            damp_cfg["kappa"], damp_cfg["zeta"])
+        max_identity = max(max_identity, float((-r68 / m_ss - s_des)[ok].abs().max().item()))
+        det = mass[:, 6, 0] * mass[:, 7, 1] - mass[:, 6, 1] * mass[:, 7, 0]
+        det_exp = in3[:, 1] ** 2 * in3[:, 5] ** 2 * torch.cos(q[:, 6]) ** 2 * torch.cos(q[:, 7])
+        max_det_err = max(max_det_err, float((det - det_exp).abs().max().item()))
+        min_det = min(min_det, float(det.abs().min().item()))
+        sat_frac += float((a_ned.abs() > damp_cfg["a_max"]).float().mean().item()) * len(st)
+        n_rows += len(st)
+    out = {
+        "max_damping_identity_error_rads2": max_identity,
+        "max_det_structure_error": max_det_err,
+        "min_abs_det": min_det,
+        "unsaturated_exceeds_a_max_fraction": sat_frac / max(n_rows, 1),
+        "episodes_checked": len(ep_ids),
+    }
+    print(
+        f"[V4 PHYSICS SANITY] damping identity err={max_identity:.2e} rad/s^2 | det structure err={max_det_err:.2e} | "
+        f"min|det|={min_det:.2e} | |a|>a_max fraction={out['unsaturated_exceeds_a_max_fraction']:.3f}"
+    )
+    if max_identity > 1e-6 or max_det_err > 1e-6:
+        raise ValueError("v4 physics sanity check failed: dynamics_torch swing/UAV coupling block is not as expected.")
+    return out
+
+
+# ==============================================================================
+# 11. V4 MODEL: DUAL-RATE CAUSAL TCN WITH PHYSICS PRIOR + STRUCTURED CoG-TORQUE HEAD
+# ==============================================================================
+def rod_direction_prior(e: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+    """
+    Rod angles from the unit rod-force direction e = T_psi/|T_psi| (yaw-free), with e = (cos a sin b, -sin a, cos a cos b).
+    alpha0 = -asin(e_y).  beta0 = asin(e_x).
+    The exact inverse beta = atan2(e_x, e_z) was used in the first v4 run; on the test split e_z < 0 on 2.1% of rows
+    (large swing / acceleration transients where T_psi is not collinear with the rod), which wraps beta0 to ~+-180 deg
+    (RMSE 24 deg, corr 0.42 vs label). asin(e_x) is bounded and keeps the same sign convention (RMSE 6.7 deg, corr 0.79,
+    median abs error 0.5 deg); it only under-estimates beta slightly when |alpha| is large.
+    """
+    alpha0 = -torch.asin(e[:, 1].clamp(-0.999999, 0.999999))
+    beta0 = torch.asin(e[:, 0].clamp(-0.999999, 0.999999))
+    return alpha0, beta0
+
+
+class PhysicsInformedPayloadTCN(nn.Module):
+    """
+    Same dual-rate TCN backbone / gated fusion / FiLM as v3, with three physics-structured parts that only
+    read the CURRENT sample (so the O(1) streaming wrapper stays exact):
+
+      1. Rod-direction prior. The dataset input T_psi = mq (a - g) + u1 R e3 is the rod force acting on the
+         UAV, i.e. it points along the rod (e = T/|T|, alpha0 = -asin(e_y), beta0 = asin(e_x); see rod_direction_prior).
+         It enters the state head as a feature and as a learnable skip on [alpha, beta]; the TCN learns the
+         residual (large swing, noise, rates).
+      2. Structured compensation torque. A massless rod transmits torque to the UAV only through the hook:
+             tau_comp ~ -(r_hook x T_B)_xy = mq g ( lz [T_By, -T_Bx] + T_Bz [-oy, ox] ),  T_B in body frame, T/(mq g).
+         first term  = swing lever term (horizontal rod force acting at lz below the CoG, grows with swing angle)
+         second term = static CoG / hook-offset term (vertical rod force acting at the lateral offset (ox, oy))
+         (ox, oy) is a latent estimated from the 5 s slow branch; two learnable gains start at 1. The TCN adds
+         the dynamic remainder (payload inertia, motor lag) at every horizon.
+      3. Swing-damping acceleration reference head (a_damp_psi_x/y) sharing the same trunk/horizons, supervised
+         with the dynamics_torch swing-inversion label (swing_damping_accel_ned).
+
+    forward_heads returns (comp (B,H,4), state (B,4), offset_latent (B,2)), all normalised.
+    """
+
+    HEAD_OUTPUT_NAMES = ("comp_pred_norm", "payload_pred_norm", "offset_pred_norm")
+
+    def __init__(
+        self,
+        in_dim: int,
+        fast_dilations: Sequence[int],
+        slow_dilations: Sequence[int],
+        fast_ch: int,
+        slow_ch: int,
+        fusion_dim: int,
+        kernel_size: int,
+        dropout: float,
+        horizons: Sequence[int],
+        ctx_idx: Sequence[int],
+        x_mean: np.ndarray,
+        x_std: np.ndarray,
+        x_clip: float,
+        x_clip_mode: str,
+        soft_clip_knee_ratio: float,
+        sw_mean: np.ndarray,
+        sw_std: np.ndarray,
+        tau_mean: np.ndarray,
+        tau_std: np.ndarray,
+        offset_scale: float,
+        mq: float,
+        gravity: float,
+        lz: float,
+    ):
+        super().__init__()
+        self.in_dim = int(in_dim)
+        self.horizons = tuple(sorted(int(h) for h in horizons))
+        if self.horizons[0] != 0:
+            raise ValueError(f"Horizons must start at 0, got {self.horizons}")
+        self.h0_idx = 0
+        self.ctx_idx = [int(i) for i in ctx_idx]
+        if len(self.ctx_idx) != len(CTX_FEATURE_NAMES):
+            raise ValueError(f"ctx_idx must list {CTX_FEATURE_NAMES}")
+        self.mp_idx, self.l_idx = self.ctx_idx[0], self.ctx_idx[1]
+        self.fusion_dim = int(fusion_dim)
+        self.n_comp = len(COMP_NAMES)
+        self.x_clip, self.x_clip_mode, self.knee_ratio = float(x_clip), str(x_clip_mode), float(soft_clip_knee_ratio)
+        self.offset_scale = float(offset_scale)
+        self.mq_g = float(mq) * float(gravity)
+        self.lz = float(lz)
+
+        def buf(name: str, arr) -> None:
+            self.register_buffer(name, torch.as_tensor(np.asarray(arr), dtype=torch.float32))
+
+        buf("ctx_mean", np.asarray(x_mean)[self.ctx_idx])
+        buf("ctx_std", np.asarray(x_std)[self.ctx_idx])
+        buf("sw_mean", sw_mean)
+        buf("sw_std", sw_std)
+        buf("tau_mean", tau_mean)
+        buf("tau_std", tau_std)
+
+        self.fast_encoder = CausalTCNEncoder(self.in_dim, fast_ch, fast_dilations, kernel_size, dropout)
+        self.slow_encoder = CausalTCNEncoder(self.in_dim, slow_ch, slow_dilations, kernel_size, dropout)
+        self.fast_proj = nn.Linear(fast_ch, self.fusion_dim)
+        self.slow_proj = nn.Linear(slow_ch, self.fusion_dim)
+        self.fusion_gate = nn.Linear(fast_ch + slow_ch, self.fusion_dim)
+        self.fusion_norm = nn.LayerNorm(self.fusion_dim)
+        self.physics_film = nn.Sequential(nn.Linear(2, 32), nn.SiLU(), nn.Linear(32, 2 * self.fusion_dim))
+        nn.init.zeros_(self.physics_film[-1].weight)
+        nn.init.zeros_(self.physics_film[-1].bias)
+        self.fusion_act = nn.SiLU()
+        self.fusion_drop = nn.Dropout(dropout)
+
+        # physics features: [alpha0_n, beta0_n, |T|/(mq g), T_Bx, T_By, T_Bz]
+        self.n_phys_feat = 6
+        self.state_head = nn.Sequential(nn.Linear(self.fusion_dim + 2, 64), nn.SiLU(), nn.Linear(64, 4))
+        self.prior_skip = nn.Parameter(torch.tensor(0.5))
+        self.offset_head = nn.Sequential(nn.Linear(slow_ch, 32), nn.SiLU(), nn.Linear(32, 2))
+        self.k_lever = nn.Parameter(torch.tensor(1.0))
+        self.k_cog = nn.Parameter(torch.tensor(1.0))
+
+        self.comp_trunk = nn.Sequential(nn.Linear(self.fusion_dim + 4 + 2 + self.n_phys_feat, 64), nn.SiLU())
+        self.comp_base = nn.Linear(64, self.n_comp)
+        self.n_res = len(self.horizons) - 1
+        self.comp_res = nn.Linear(64, self.n_res * self.n_comp) if self.n_res > 0 else None
+        for lyr in (self.comp_base, self.comp_res):
+            if lyr is not None:
+                nn.init.zeros_(lyr.weight)
+                nn.init.zeros_(lyr.bias)
+
+    # ------------------------------------------------------------------ physics features
+    def extract_physics_context(self, x_fast: torch.Tensor) -> torch.Tensor:
+        return x_fast[:, self.ctx_idx, -1]
+
+    def physics_features(self, ctx: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """ctx (B,7) normalised -> (phys_feat (B,6), T_B (B,3) in units of mq g)."""
+        raw = unnormalize_x_torch(ctx.float(), self.ctx_mean, self.ctx_std, self.x_clip, self.x_clip_mode, self.knee_ratio)
+        t_psi = raw[:, 2:5]
+        t_norm = t_psi.norm(dim=-1).clamp_min(1e-3)
+        e = t_psi / t_norm.unsqueeze(-1)
+        alpha0, beta0 = rod_direction_prior(e)
+        prior_n = (torch.stack([alpha0, beta0], dim=-1) - self.sw_mean[:2]) / self.sw_std[:2]
+        roll, pitch = raw[:, 5], raw[:, 6]
+        cp, sp, cr, sr = torch.cos(pitch), torch.sin(pitch), torch.cos(roll), torch.sin(roll)
+        x1 = cp * t_psi[:, 0] - sp * t_psi[:, 2]
+        z1 = sp * t_psi[:, 0] + cp * t_psi[:, 2]
+        t_b = torch.stack([x1, cr * t_psi[:, 1] + sr * z1, -sr * t_psi[:, 1] + cr * z1], dim=-1)
+        return torch.cat([prior_n, t_norm.unsqueeze(-1), t_b], dim=-1), t_b
+
+    def structured_tau_norm(self, t_b: torch.Tensor, off_n: torch.Tensor) -> torch.Tensor:
+        """-(r_hook x T_B)_xy in N.m (see class doc), returned in normalised label units."""
+        ox, oy = off_n[:, 0] * self.offset_scale, off_n[:, 1] * self.offset_scale
+        lever = self.lz * torch.stack([t_b[:, 1], -t_b[:, 0]], dim=-1)
+        cog = t_b[:, 2:3] * torch.stack([-oy, ox], dim=-1)
+        tau_nm = self.mq_g * (self.k_lever * lever + self.k_cog * cog)
+        return (tau_nm - self.tau_mean) / self.tau_std
+
+    def forward_heads(self, hf: torch.Tensor, hs: torch.Tensor, ctx: torch.Tensor):
+        gate = torch.sigmoid(self.fusion_gate(torch.cat([hf, hs], dim=-1)))
+        fused = self.fusion_norm(gate * self.fast_proj(hf) + (1.0 - gate) * self.slow_proj(hs))
+        d_gamma, beta = torch.split(self.physics_film(ctx[:, :2]), self.fusion_dim, dim=-1)
+        feat = self.fusion_drop(self.fusion_act((1.0 + d_gamma) * fused + beta))
+
+        with torch.autocast(device_type=ctx.device.type, enabled=False):
+            phys_feat, t_b = self.physics_features(ctx)
+        prior_n = phys_feat[:, :2].to(feat.dtype)
+
+        state = self.state_head(torch.cat([feat, prior_n], dim=-1))
+        state = state + F.pad(self.prior_skip * prior_n, (0, 2))
+        off_n = self.offset_head(hs)
+
+        trunk = self.comp_trunk(torch.cat([feat, state, off_n, phys_feat.to(feat.dtype)], dim=-1))
+        with torch.autocast(device_type=ctx.device.type, enabled=False):
+            tau_struct = self.structured_tau_norm(t_b, off_n.float())
+        base = self.comp_base(trunk)
+        base = base + F.pad(tau_struct.to(base.dtype), (0, self.n_comp - 2))
+        base = base.unsqueeze(1)
+        if self.comp_res is not None:
+            comp = torch.cat([base, base + self.comp_res(trunk).view(-1, self.n_res, self.n_comp)], dim=1)
+        else:
+            comp = base
+        return comp, state, off_n
+
+    def forward(self, x_fast: torch.Tensor, x_slow: torch.Tensor):
+        hf = self.fast_encoder(x_fast)
+        hs = self.slow_encoder(x_slow)
+        return self.forward_heads(hf, hs, self.extract_physics_context(x_fast))
+
+
+class DeploymentSafetyWrapperV4(DeploymentSafetyWrapper):
+    """v3 torque safety (fade-in, saturation, slew, swing-limit fallback) + the same envelope for a_damp."""
+
+    def __init__(self, *args, damp_accel_max: float = DEPLOYMENT_DAMP_ACCEL_MAX_MS2,
+                 damp_slew: float = DEPLOYMENT_DAMP_SLEW_MS3, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.damp_accel_max = float(damp_accel_max)
+        self.damp_slew = float(damp_slew)
+        self.previous_a: Optional[np.ndarray] = None
+
+    def reset(self) -> None:
+        super().reset()
+        self.previous_a = None
+
+    def apply_v4(self, comp_pred_horizons: np.ndarray, swing_pred: np.ndarray, dt: float) -> Dict[str, float]:
+        comp = np.asarray(comp_pred_horizons, dtype=np.float64)
+        if comp.ndim != 2 or comp.shape[1] != len(COMP_NAMES):
+            raise ValueError(f"Expected (horizons, {len(COMP_NAMES)}) predictions, got {comp.shape}")
+        tau = self.apply(comp[:, :2], swing_pred, dt)  # advances elapsed_s once
+        sel = comp[self.horizon_index, 2:4]
+        sw = np.asarray(swing_pred, dtype=np.float64)
+        unsafe = (not np.isfinite(sel).all()) or (not np.isfinite(sw).all()) or np.max(np.abs(sw[:2])) > self.max_swing_rad
+        fade = min(1.0, self.elapsed_s / max(self.fade_in_seconds, dt))
+        target = np.zeros(2) if unsafe else np.clip(sel * fade, -self.damp_accel_max, self.damp_accel_max)
+        if self.previous_a is None:
+            self.previous_a = np.zeros(2)
+        step = self.damp_slew * dt
+        self.previous_a = self.previous_a + np.clip(target - self.previous_a, -step, step)
+        return {
+            "tau_comp_x": float(tau[0]), "tau_comp_y": float(tau[1]), "tau_comp_z": 0.0,
+            "a_damp_psi_x": float(self.previous_a[0]), "a_damp_psi_y": float(self.previous_a[1]),
+        }
+
+
+# ==============================================================================
+# 12. V4 NORMALISATION BUNDLE, EVALUATION AND CHECKPOINT SCORE
+# ==============================================================================
+class V4Norms:
+    """Device tensors for (de)normalising [tau, a_damp] and swing targets."""
+
+    def __init__(self, ds: Dict[str, Any], a_mean: np.ndarray, a_std: np.ndarray, device: torch.device, offset_scale: float):
+        self.y_mean = torch.tensor(ds["y_mean"], device=device, dtype=torch.float32)
+        self.y_std = torch.tensor(np.maximum(ds["y_std"], 1e-6), device=device, dtype=torch.float32)
+        self.sw_mean, self.sw_std = self.y_mean[2:6].view(1, 4), self.y_std[2:6].view(1, 4)
+        self.a_mean = torch.tensor(a_mean, device=device, dtype=torch.float32)
+        self.a_std = torch.tensor(np.maximum(a_std, 1e-3), device=device, dtype=torch.float32)
+        self.comp_mean = torch.cat([self.y_mean[:2], self.a_mean]).view(1, 1, 4)
+        self.comp_std = torch.cat([self.y_std[:2], self.a_std]).view(1, 1, 4)
+        self.offset_scale = float(offset_scale)
+
+
+def _horizon_tau_metrics(tau_true, tau_pred, horizons, active_axes, step_ms) -> Dict[int, Dict[str, Any]]:
+    out: Dict[int, Dict[str, Any]] = {}
+    h0_true = tau_true[:, 0, :][:, active_axes]
+    for hi, h in enumerate(horizons):
+        yt, yp = tau_true[:, hi, active_axes], tau_pred[:, hi, active_axes]
+        rmse = float(np.sqrt(np.mean((yt - yp) ** 2)))
+        mae = float(np.mean(np.abs(yt - yp)))
+        zero = float(np.sqrt(np.mean(yt ** 2)))
+        entry = {
+            "delay_ms": round(h * step_ms, 1), "rmse_active_nm": rmse, "mae_active_nm": mae,
+            "p90_abs_error_nm": float(np.percentile(np.abs(yt - yp), 90)),
+            "zero_baseline_rmse_nm": zero,
+            "persistence_h0_rmse_nm": float(np.sqrt(np.mean((yt - h0_true) ** 2))),
+            "reduction_vs_zero_pct": round(100.0 * (1.0 - rmse / max(zero, 1e-12)), 2),
+        }
+        for ax in active_axes:
+            nm = ("x", "y")[ax]
+            entry[f"rmse_{nm}_nm"] = float(np.sqrt(np.mean((tau_true[:, hi, ax] - tau_pred[:, hi, ax]) ** 2)))
+            entry[f"r2_{nm}"] = compute_r2(tau_true[:, hi, ax], tau_pred[:, hi, ax])
+        out[h] = entry
+    return out
+
+
+def _horizon_damp_metrics(a_true, a_pred, mask, horizons, step_ms) -> Dict[int, Dict[str, Any]]:
+    out: Dict[int, Dict[str, Any]] = {}
+    for hi, h in enumerate(horizons):
+        m = mask[:, hi]
+        if not m.any():
+            out[h] = {"delay_ms": round(h * step_ms, 1), "n": 0}
+            continue
+        yt, yp = a_true[m, hi, :], a_pred[m, hi, :]
+        rmse = float(np.sqrt(np.mean((yt - yp) ** 2)))
+        zero = float(np.sqrt(np.mean(yt ** 2)))
+        out[h] = {
+            "delay_ms": round(h * step_ms, 1), "n": int(m.sum()), "rmse_ms2": rmse, "zero_baseline_rmse_ms2": zero,
+            "reduction_vs_zero_pct": round(100.0 * (1.0 - rmse / max(zero, 1e-12)), 2),
+            "r2_x": compute_r2(yt[:, 0], yp[:, 0]), "r2_y": compute_r2(yt[:, 1], yp[:, 1]),
+        }
+    return out
+
+
+@torch.no_grad()
+def evaluate_store_v4(
+    model: PhysicsInformedPayloadTCN,
+    store: GPUResidentEpisodeStoreV4,
+    nrm: V4Norms,
+    active_tau: Sequence[int],
+    sample_rate_hz: float,
+    horizon_weights: Optional[np.ndarray],
+    deploy_idx: int,
+    batch_size: int = EVAL_BATCH_SIZE,
+    eval_stride: int = 4,
+    mode: str = "steady",
+    indices_override: Optional[torch.Tensor] = None,
+    phys: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    model.eval()
+    pool = indices_override if indices_override is not None else (store.steady_idx if mode == "steady" else store.cold_idx)
+    if len(pool) == 0:
+        return {}
+    eval_idx = pool[::eval_stride]
+    step_ms = 1000.0 / float(sample_rate_hz)
+    tt, tp, at, ap, am = [], [], [], [], []
+    st_, sp_, ot, op_ = [], [], [], []
+    res: Dict[str, List[np.ndarray]] = {k: [] for k in
+                                        ("acc", "acc_oracle", "tau_dec", "damp_dec", "cog_shift", "swing_abs")}
+    for s in range(0, len(eval_idx), batch_size):
+        g = eval_idx[s: s + batch_size]
+        xf, xs, y_comp, y_sw, y_off, y_mask = store.fetch_batch_v4(g)
+        comp_n, sw_n, off_n = model(xf, xs)
+        comp = comp_n.float() * nrm.comp_std + nrm.comp_mean
+        sw = sw_n.float() * nrm.sw_std + nrm.sw_mean
+        tt.append(y_comp[..., :2].cpu().numpy()); tp.append(comp[..., :2].cpu().numpy())
+        at.append(y_comp[..., 2:].cpu().numpy()); ap.append(comp[..., 2:].cpu().numpy()); am.append(y_mask.cpu().numpy())
+        st_.append(y_sw.cpu().numpy()); sp_.append(sw.cpu().numpy())
+        ot.append(y_off.cpu().numpy()); op_.append((off_n.float() * nrm.offset_scale).cpu().numpy())
+        if phys is not None and store.S is not None:
+            pst, pm, in3 = store.fetch_physics_batch(g)
+            kw = dict(y_mean=nrm.y_mean, y_std=nrm.y_std, dyn_fn=phys["dyn_fn"], nominal_in3=phys["nominal_in3"],
+                      tau_mode=phys["tau_mode"], limits=phys["limits"], damp_cfg=phys["damp_cfg"])
+            pr = physics_consistency_v4(sw_n.float(), pst, in3, **kw)
+            orc = physics_consistency_v4((y_sw - nrm.sw_mean) / nrm.sw_std, pst, in3, **kw)
+            v_acc = (pr["acc_valid"] & pm).cpu().numpy()
+            res["acc"].append((pr["acc_pred"] - pr["acc_target"]).cpu().numpy()[v_acc])
+            res["acc_oracle"].append((orc["acc_pred"] - orc["acc_target"]).cpu().numpy()[(orc["acc_valid"] & pm).cpu().numpy()])
+            v_tau = (pr["tau_valid"] & pm).cpu().numpy()
+            res["tau_dec"].append((pr["tau_dec"] - y_comp[:, 0, :2]).cpu().numpy()[v_tau])
+            v_d = (pr["damp_valid"] & y_mask[:, 0]).cpu().numpy()
+            res["damp_dec"].append((pr["damp_psi"] - y_comp[:, 0, 2:4]).cpu().numpy()[v_d])
+            ok_c = pm.cpu().numpy()
+            cog = combined_cog_offset_body(y_sw, in3, pst[:, 3], pst[:, 4]).norm(dim=-1)
+            res["cog_shift"].append(cog.cpu().numpy()[ok_c])
+            res["swing_abs"].append(torch.maximum(y_sw[:, 0].abs(), y_sw[:, 1].abs()).cpu().numpy()[ok_c])
+
+    tau_true, tau_pred = np.concatenate(tt), np.concatenate(tp)
+    a_true, a_pred, a_mask = np.concatenate(at), np.concatenate(ap), np.concatenate(am)
+    sw_true, sw_pred = np.concatenate(st_), np.concatenate(sp_)
+    off_true, off_pred = np.concatenate(ot), np.concatenate(op_)
+
+    e = sw_pred - sw_true
+    swing = {}
+    for i, n in enumerate(SWING_NAMES):
+        swing[f"rmse_{n}"] = float(np.sqrt(np.mean(e[:, i] ** 2)))
+        swing[f"r2_{n}"] = compute_r2(sw_true[:, i], sw_pred[:, i])
+        swing[f"zero_baseline_rmse_{n}"] = float(np.sqrt(np.mean(sw_true[:, i] ** 2)))
+    swing["angle_rmse_rad"] = float(np.sqrt(np.mean(e[:, :2] ** 2)))
+    swing["angle_rmse_deg"] = float(np.degrees(swing["angle_rmse_rad"]))
+    swing["rate_rmse_rads"] = float(np.sqrt(np.mean(e[:, 2:] ** 2)))
+    # outlier-robust companions: the plain RMSE is dominated by the ~2% of rows with swing > 45 deg
+    def _wins_rmse(x: np.ndarray) -> float:
+        x2 = x.astype(np.float64) ** 2
+        return float(np.sqrt(np.mean(np.minimum(x2, np.percentile(x2, 99.0)))))
+    swing["angle_rmse_w99_rad"] = _wins_rmse(e[:, :2])
+    swing["rate_rmse_w99_rads"] = _wins_rmse(e[:, 2:])
+    swing["angle_mae_deg"] = float(np.degrees(np.mean(np.abs(e[:, :2]))))
+    swing["angle_p90_abs_deg"] = float(np.degrees(np.percentile(np.abs(e[:, :2]), 90.0)))
+    big = np.maximum(np.abs(sw_true[:, 0]), np.abs(sw_true[:, 1])) > np.radians(20.0)
+    swing["angle_rmse_deg_swing_gt_20deg"] = (
+        float(np.degrees(np.sqrt(np.mean(e[big, :2] ** 2)))) if big.any() else None
+    )
+    swing["fraction_swing_gt_20deg"] = float(big.mean())
+
+    active_axes = [i for i in range(2) if active_tau[i] == 1]
+    hor_tau = _horizon_tau_metrics(tau_true, tau_pred, model.horizons, active_axes, step_ms)
+    rm = np.array([hor_tau[h]["rmse_active_nm"] for h in model.horizons])
+    hw = np.asarray(horizon_weights, dtype=np.float64) if horizon_weights is not None else np.ones_like(rm)
+    hor_damp = _horizon_damp_metrics(a_true, a_pred, a_mask, model.horizons, step_ms)
+    dep_h = model.horizons[deploy_idx]
+    out: Dict[str, Any] = {
+        "n_samples": int(len(sw_true)),
+        "mean_tau_rmse_nm": float(rm.mean()),
+        "weighted_tau_rmse_nm": float((rm * hw).sum() / hw.sum()),
+        "tau_rmse_deploy_nm": float(rm[deploy_idx]),
+        "tau_reduction_vs_zero_deploy_pct": hor_tau[dep_h]["reduction_vs_zero_pct"],
+        "damp_rmse_deploy_ms2": hor_damp[dep_h].get("rmse_ms2", float("nan")),
+        "horizons": hor_tau, "damp_horizons": hor_damp, "swing": swing,
+        "offset_latent": {
+            "offset_rmse_mm": float(np.sqrt(np.mean((off_true - off_pred) ** 2)) * 1000.0),
+            "r2_lx": compute_r2(off_true[:, 0], off_pred[:, 0]), "r2_ly": compute_r2(off_true[:, 1], off_pred[:, 1]),
+        },
+    }
+    if res["acc"]:
+        cat = {k: (np.concatenate(v) if v else np.zeros((0, 2))) for k, v in res.items() if k not in ("cog_shift", "swing_abs")}
+        rms = lambda a: float(np.sqrt(np.mean(a ** 2))) if a.size else None  # noqa: E731
+        cog, sab = np.concatenate(res["cog_shift"]), np.concatenate(res["swing_abs"])
+        big_c = sab > np.radians(20.0)
+        out["physics"] = {
+            "swing_acc_residual_rmse_rads2_pred_state": rms(cat["acc"]),
+            "swing_acc_residual_rmse_rads2_gt_state_floor": rms(cat["acc_oracle"]),
+            "tau_decode_vs_label_rmse_nm": rms(cat["tau_dec"]),
+            "damp_decode_vs_label_rmse_ms2": rms(cat["damp_dec"]),
+            "combined_cog_shift_mean_mm": float(cog.mean() * 1000.0) if cog.size else None,
+            "combined_cog_shift_mean_mm_swing_gt_20deg": float(cog[big_c].mean() * 1000.0) if big_c.any() else None,
+        }
+    return out
+
+
+def print_eval_report_v4(title: str, res: Dict[str, Any], horizons: Sequence[int]) -> None:
+    if not res:
+        print(f"[{title}] no samples.")
+        return
+    sw = res["swing"]
+    print(f"\n--- {title} (N={res['n_samples']:,}) ---")
+    print(f"  Swing angle : RMSE={sw['angle_rmse_deg']:.2f} deg | R2(alpha)={sw['r2_alpha_psi']:.3f} R2(beta)={sw['r2_beta_psi']:.3f}"
+          f" | >20deg swing: {sw['angle_rmse_deg_swing_gt_20deg']} deg ({100 * sw['fraction_swing_gt_20deg']:.1f}% samples)")
+    print(f"  Swing rate  : RMSE={sw['rate_rmse_rads']:.3f} rad/s | R2(da)={sw['r2_d_alpha_psi']:.3f} R2(db)={sw['r2_d_beta_psi']:.3f}")
+    ph = res.get("physics")
+    if ph:
+        print(f"  Dynamics    : swing-acc residual={ph['swing_acc_residual_rmse_rads2_pred_state']:.3f} rad/s^2 "
+              f"(GT-state floor {ph['swing_acc_residual_rmse_rads2_gt_state_floor']:.3f}) | tau decode err="
+              f"{ph['tau_decode_vs_label_rmse_nm']:.4f} Nm | a_damp decode err={ph['damp_decode_vs_label_rmse_ms2']:.3f} m/s^2")
+    print("  Compensation torque [Nm] / swing-damping accel [m/s^2] per horizon:")
+    print("    H  | ms   | tau RMSE | ZeroBase | vs Zero | R2_x   | R2_y   || a RMSE | ZeroBase | vs Zero | R2_x   | R2_y")
+    for h in horizons:
+        m, d = res["horizons"][h], res["damp_horizons"][h]
+        if d.get("n", 0) == 0:
+            continue
+        print(f"    {h:2d} | {m['delay_ms']:4.1f} | {m['rmse_active_nm']:.5f} | {m['zero_baseline_rmse_nm']:.5f} | "
+              f"{m['reduction_vs_zero_pct']:6.2f}% | {m.get('r2_x', float('nan')):.4f} | {m.get('r2_y', float('nan')):.4f} || "
+              f"{d['rmse_ms2']:.4f} | {d['zero_baseline_rmse_ms2']:.4f} | {d['reduction_vs_zero_pct']:6.2f}% | "
+              f"{d['r2_x']:.4f} | {d['r2_y']:.4f}")
+
+
+def score_of_v4(m: Dict[str, Any], a_sig: float, r_sig: float, t_sig: float, d_sig: float, w_tau: float, w_damp: float,
+                robust_mix: float = 0.0) -> float:
+    sw = m["swing"]
+    ang = (1.0 - robust_mix) * sw["angle_rmse_rad"] + robust_mix * sw.get("angle_rmse_w99_rad", sw["angle_rmse_rad"])
+    rat = (1.0 - robust_mix) * sw["rate_rmse_rads"] + robust_mix * sw.get("rate_rmse_w99_rads", sw["rate_rmse_rads"])
+    s = ang / a_sig + rat / r_sig + w_tau * m["weighted_tau_rmse_nm"] / t_sig
+    d = m.get("damp_rmse_deploy_ms2", float("nan"))
+    if w_damp > 0.0 and np.isfinite(d):
+        s += w_damp * d / d_sig
+    return float(s)
+
+
+# ==============================================================================
+# 13a. V4 REPORT FIGURES (training history + test-set analysis)
+# ==============================================================================
+HISTORY_JSON = "training_history_v4.json"
+HISTORY_CSV = "training_history_v4.csv"
+
+
+def history_row(epoch: int, lr: float, losses: Dict[str, float], vs: Dict[str, Any], vc: Dict[str, Any],
+                score: float, seconds: float, skipped: int) -> Dict[str, Any]:
+    row: Dict[str, Any] = {"epoch": epoch, "lr": lr, "seconds": seconds, "skipped_batches": skipped, "val_score": score}
+    row.update({f"train_{k}": v for k, v in losses.items()})
+    for tag, m in (("val", vs), ("cold", vc)):
+        if not m:
+            continue
+        sw = m["swing"]
+        row.update({
+            f"{tag}_angle_rmse_deg": sw["angle_rmse_deg"], f"{tag}_rate_rmse_rads": sw["rate_rmse_rads"],
+            f"{tag}_angle_w99_deg": float(np.degrees(sw["angle_rmse_w99_rad"])), f"{tag}_angle_mae_deg": sw["angle_mae_deg"],
+            f"{tag}_angle_p90_deg": sw["angle_p90_abs_deg"],
+            f"{tag}_rmse_alpha_rad": sw["rmse_alpha_psi"], f"{tag}_rmse_beta_rad": sw["rmse_beta_psi"],
+            f"{tag}_r2_alpha": sw["r2_alpha_psi"], f"{tag}_r2_beta": sw["r2_beta_psi"],
+            f"{tag}_tau_deploy_nm": m["tau_rmse_deploy_nm"], f"{tag}_tau_weighted_nm": m["weighted_tau_rmse_nm"],
+            f"{tag}_tau_reduction_pct": m["tau_reduction_vs_zero_deploy_pct"], f"{tag}_damp_deploy_ms2": m["damp_rmse_deploy_ms2"],
+        })
+    return row
+
+
+def save_history(history: List[Dict[str, Any]], out_dir: Path) -> None:
+    (out_dir / HISTORY_JSON).write_text(json.dumps(_sanitize_for_json(history), indent=1, allow_nan=False), encoding="utf-8")
+    keys: List[str] = []
+    for r in history:
+        keys += [k for k in r if k not in keys]
+    lines = [",".join(keys)]
+    for r in history:
+        lines.append(",".join("" if r.get(k) is None else repr(r.get(k)) for k in keys))
+    (out_dir / HISTORY_CSV).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _plt():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    plt.rcParams.update({
+        "figure.dpi": 100, "savefig.dpi": 220, "font.size": 10, "axes.grid": True, "grid.alpha": 0.3,
+        "axes.spines.top": False, "axes.spines.right": False, "legend.frameon": False,
+    })
+    return plt
+
+
+def _int_epoch_axis(ax) -> None:
+    from matplotlib.ticker import MaxNLocator
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+
+
+def _save_fig(fig, fig_dir: Path, name: str) -> None:
+    fig.savefig(fig_dir / f"{name}.png", bbox_inches="tight")
+    fig.savefig(fig_dir / f"{name}.pdf", bbox_inches="tight")
+    import matplotlib.pyplot as plt
+    plt.close(fig)
+
+
+def plot_training_history(history: List[Dict[str, Any]], best_epoch: int, fig_dir: Path) -> None:
+    if not history:
+        return
+    plt = _plt()
+    ep = np.array([r["epoch"] for r in history])
+
+    def col(k):
+        return np.array([np.nan if r.get(k) is None else r[k] for r in history], dtype=np.float64)
+
+    def mark(ax):
+        if best_epoch:
+            ax.axvline(best_epoch, color="gray", ls="--", lw=1, label=f"best epoch {best_epoch}")
+        _int_epoch_axis(ax)
+
+    fig, axs = plt.subplots(2, 2, figsize=(11, 7))
+    ax = axs[0, 0]
+    for k, lab in (("state", "state"), ("tau", "tau_comp"), ("damp", "a_damp"), ("slope", "slope")):
+        ax.plot(ep, col(f"train_{k}"), label=lab)
+    ax.set_yscale("log"); ax.set_title("Supervised training losses (normalised)"); ax.set_xlabel("epoch"); ax.legend(); _int_epoch_axis(ax)
+    ax = axs[0, 1]
+    for k, lab in (("acc", "swing-acc residual"), ("tphys", "tau decode"), ("dphys", "a_damp decode"), ("kin", "kinematic")):
+        ax.plot(ep, col(f"train_{k}"), label=lab)
+    ax.set_yscale("log"); ax.set_title("dynamics_torch / kinematic losses"); ax.set_xlabel("epoch"); ax.legend(); _int_epoch_axis(ax)
+    ax = axs[1, 0]
+    ax.plot(ep, col("lr"), color="C3"); ax.set_yscale("log"); ax.set_title("Learning rate (warm-up + cosine)"); ax.set_xlabel("epoch"); _int_epoch_axis(ax)
+    ax = axs[1, 1]
+    ax.plot(ep, col("val_score"), label="val score (steady + 0.25 cold)", color="C4"); mark(ax)
+    ax.set_title("Checkpoint selection score (lower is better)"); ax.set_xlabel("epoch"); ax.legend()
+    fig.tight_layout(); _save_fig(fig, fig_dir, "fig01_training_losses")
+
+    fig, axs = plt.subplots(2, 3, figsize=(14, 7))
+    panels = (
+        ("angle_rmse_deg", "Swing-angle RMSE [deg] (dashed: P99-winsorised)"), ("rate_rmse_rads", "Swing-rate RMSE [rad/s]"),
+        ("tau_deploy_nm", "tau_comp RMSE @ deploy horizon [N.m]"), ("damp_deploy_ms2", "a_damp RMSE @ deploy horizon [m/s$^2$]"),
+        ("r2_alpha", "R$^2$ of swing angles"), ("tau_reduction_pct", "tau RMSE reduction vs zero [%]"),
+    )
+    for ax, (k, title) in zip(axs.ravel(), panels):
+        ax.plot(ep, col(f"val_{k}"), label="validation (steady)")
+        if np.isfinite(col(f"cold_{k}")).any():
+            ax.plot(ep, col(f"cold_{k}"), label="validation (cold start)", alpha=0.8)
+        if k == "r2_alpha":
+            ax.plot(ep, col("val_r2_beta"), label="beta (steady)", ls=":", color="C2")
+            ax.legend(fontsize=8)
+        if k == "angle_rmse_deg" and np.isfinite(col("val_angle_w99_deg")).any():
+            ax.plot(ep, col("val_angle_w99_deg"), ls="--", color="C0", alpha=0.8)
+            ax.plot(ep, col("cold_angle_w99_deg"), ls="--", color="C1", alpha=0.8)
+        mark(ax); ax.set_title(title.replace("swing angles", "alpha (steady/cold) and beta"), fontsize=10); ax.set_xlabel("epoch")
+        _int_epoch_axis(ax)
+    axs[0, 0].legend()
+    fig.tight_layout(); _save_fig(fig, fig_dir, "fig02_validation_curves")
+
+
+@torch.no_grad()
+def collect_predictions(model, store, nrm: V4Norms, idx: torch.Tensor, deploy_idx: int, batch_size: int = EVAL_BATCH_SIZE) -> Dict[str, np.ndarray]:
+    model.eval()
+    keys = ("sw_true", "sw_pred", "comp_true", "comp_pred", "damp_mask", "prior")
+    out: Dict[str, List[np.ndarray]] = {k: [] for k in keys}
+    for s in range(0, len(idx), batch_size):
+        g = idx[s: s + batch_size]
+        xf, xs, y_comp, y_sw, _, y_mask = store.fetch_batch_v4(g)
+        comp_n, sw_n, _ = model(xf, xs)
+        out["sw_true"].append(y_sw.cpu().numpy())
+        out["sw_pred"].append((sw_n.float() * nrm.sw_std + nrm.sw_mean).cpu().numpy())
+        out["comp_true"].append(y_comp[:, deploy_idx].cpu().numpy())
+        out["comp_pred"].append((comp_n.float() * nrm.comp_std + nrm.comp_mean)[:, deploy_idx].cpu().numpy())
+        out["damp_mask"].append(y_mask[:, deploy_idx].cpu().numpy())
+        pf, _ = model.physics_features(model.extract_physics_context(xf))
+        out["prior"].append((pf[:, :2].float() * nrm.sw_std[:, :2] + nrm.sw_mean[:, :2]).cpu().numpy())
+    return {k: np.concatenate(v) for k, v in out.items()}
+
+
+def _density_scatter(ax, x, y, label, unit, max_pts=60000):
+    if len(x) > max_pts:
+        sel = np.random.default_rng(0).choice(len(x), max_pts, replace=False)
+        x, y = x[sel], y[sel]
+    lim = float(np.percentile(np.abs(np.concatenate([x, y])), 99.8)) * 1.05 + 1e-9
+    ax.hexbin(x, y, gridsize=80, extent=(-lim, lim, -lim, lim), bins="log", mincnt=1, cmap="viridis")
+    ax.plot([-lim, lim], [-lim, lim], "r--", lw=1)
+    r2 = compute_r2(x, y)
+    rmse = float(np.sqrt(np.mean((x - y) ** 2)))
+    ax.set_title(f"{label}\nR$^2$={r2:.3f}, RMSE={rmse:.4g} {unit}")
+    ax.set_xlabel(f"ground truth [{unit}]"); ax.set_ylabel(f"prediction [{unit}]")
+    ax.set_xlim(-lim, lim); ax.set_ylim(-lim, lim); ax.set_aspect("equal")
+
+
+def plot_test_scatter(P: Dict[str, np.ndarray], horizon_ms: float, fig_dir: Path) -> None:
+    plt = _plt()
+    fig, axs = plt.subplots(2, 2, figsize=(9, 9))
+    sw_t, sw_p = P["sw_true"], P["sw_pred"]
+    for ax, i, lab, unit, f in ((axs[0, 0], 0, "alpha (yaw-free)", "deg", 180 / np.pi), (axs[0, 1], 1, "beta (yaw-free)", "deg", 180 / np.pi),
+                                (axs[1, 0], 2, "d_alpha", "deg/s", 180 / np.pi), (axs[1, 1], 3, "d_beta", "deg/s", 180 / np.pi)):
+        _density_scatter(ax, sw_t[:, i] * f, sw_p[:, i] * f, lab, unit)
+    fig.suptitle("Test set: swing state estimation (steady state)"); fig.tight_layout()
+    _save_fig(fig, fig_dir, "fig03_test_scatter_swing_state")
+
+    m = P["damp_mask"]
+    fig, axs = plt.subplots(2, 2, figsize=(9, 9))
+    for ax, i, lab, unit, mask in ((axs[0, 0], 0, "tau_comp_x", "N.m", None), (axs[0, 1], 1, "tau_comp_y", "N.m", None),
+                                   (axs[1, 0], 2, "a_damp_psi_x", "m/s$^2$", m), (axs[1, 1], 3, "a_damp_psi_y", "m/s$^2$", m)):
+        t, p = P["comp_true"][:, i], P["comp_pred"][:, i]
+        if mask is not None:
+            t, p = t[mask], p[mask]
+        _density_scatter(ax, t, p, lab, unit)
+    fig.suptitle(f"Test set: compensation outputs at the deployment horizon (+{horizon_ms:.0f} ms)"); fig.tight_layout()
+    _save_fig(fig, fig_dir, "fig04_test_scatter_compensation")
+
+
+def plot_error_analysis(P: Dict[str, np.ndarray], fig_dir: Path) -> None:
+    plt = _plt()
+    e_ang = np.degrees(P["sw_pred"][:, :2] - P["sw_true"][:, :2])
+    e_rate = np.degrees(P["sw_pred"][:, 2:] - P["sw_true"][:, 2:])
+    e_tau = P["comp_pred"][:, :2] - P["comp_true"][:, :2]
+    m = P["damp_mask"]
+    e_a = (P["comp_pred"][:, 2:] - P["comp_true"][:, 2:])[m]
+    fig, axs = plt.subplots(1, 4, figsize=(16, 3.8))
+    for ax, e, title, unit in ((axs[0], e_ang, "Swing-angle error", "deg"), (axs[1], e_rate, "Swing-rate error", "deg/s"),
+                               (axs[2], e_tau, "tau_comp error", "N.m"), (axs[3], e_a, "a_damp error", "m/s$^2$")):
+        lim = float(np.percentile(np.abs(e), 99.5))
+        for j, nm in enumerate(("x/alpha", "y/beta")):
+            ax.hist(e[:, j], bins=120, range=(-lim, lim), alpha=0.55, density=True, label=f"{nm} (std {e[:, j].std():.3g})")
+        ax.set_title(title); ax.set_xlabel(f"prediction - truth [{unit}]"); ax.legend(fontsize=8)
+    fig.tight_layout(); _save_fig(fig, fig_dir, "fig05_test_error_histograms")
+
+    swing = np.degrees(np.maximum(np.abs(P["sw_true"][:, 0]), np.abs(P["sw_true"][:, 1])))
+    edges = np.array([0, 2, 5, 10, 15, 20, 30, 45, 90])
+    centers, ang_rmse, rate_rmse, tau_rmse, tau_zero, counts = [], [], [], [], [], []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        s = (swing >= lo) & (swing < hi)
+        if s.sum() < 50:
+            continue
+        centers.append(f"{lo}-{hi}"); counts.append(int(s.sum()))
+        ang_rmse.append(np.sqrt(np.mean(e_ang[s] ** 2))); rate_rmse.append(np.sqrt(np.mean(e_rate[s] ** 2)))
+        tau_rmse.append(np.sqrt(np.mean(e_tau[s] ** 2))); tau_zero.append(np.sqrt(np.mean(P["comp_true"][s, :2] ** 2)))
+    x = np.arange(len(centers))
+    fig, axs = plt.subplots(1, 3, figsize=(15, 4))
+    e_prior = np.degrees(P["prior"] - P["sw_true"][:, :2])
+    prior_rmse = [np.sqrt(np.mean(e_prior[(swing >= lo) & (swing < hi)] ** 2)) for lo, hi in zip(edges[:-1], edges[1:])
+                  if ((swing >= lo) & (swing < hi)).sum() >= 50]
+    axs[0].bar(x - 0.2, ang_rmse, 0.4, color="C0", label="TCN"); axs[0].bar(x + 0.2, prior_rmse, 0.4, color="C7", label="rod prior only (T_psi)")
+    axs[0].set_ylabel("angle RMSE [deg]"); axs[0].legend()
+    axs[1].bar(x, rate_rmse, color="C1"); axs[1].set_ylabel("rate RMSE [deg/s]")
+    axs[2].bar(x - 0.2, tau_rmse, 0.4, label="model", color="C2"); axs[2].bar(x + 0.2, tau_zero, 0.4, label="zero compensation", color="C7")
+    axs[2].set_ylabel("tau_comp RMSE [N.m]"); axs[2].legend()
+    for ax in axs:
+        ax.set_xticks(x); ax.set_xticklabels([f"{c}\n(n={n})" for c, n in zip(centers, counts)], fontsize=8)
+        ax.set_xlabel("max(|alpha|,|beta|) ground truth [deg]")
+    fig.suptitle("Error vs swing amplitude (large-swing quality)"); fig.tight_layout()
+    _save_fig(fig, fig_dir, "fig06_error_vs_swing_amplitude")
+
+
+def plot_rod_prior_and_distribution(P: Dict[str, np.ndarray], stores: Dict[str, Any], large_deg: float, fig_dir: Path) -> None:
+    plt = _plt()
+    fig, axs = plt.subplots(1, 3, figsize=(15, 4.2))
+    for j, nm in enumerate(("alpha", "beta")):
+        _density_scatter(axs[j], np.degrees(P["sw_true"][:, j]), np.degrees(P["prior"][:, j]), f"rod prior {nm} (from T_psi)", "deg")
+        axs[j].set_xlabel("ground truth [deg]"); axs[j].set_ylabel("prior [deg]")
+    swing = np.degrees(np.maximum(np.abs(P["sw_true"][:, 0]), np.abs(P["sw_true"][:, 1])))
+    e_t = np.degrees(P["sw_pred"][:, :2] - P["sw_true"][:, :2]); e_p = np.degrees(P["prior"] - P["sw_true"][:, :2])
+    edges = np.array([0, 2, 5, 10, 15, 20, 30, 45, 90]); labs, rt, rp = [], [], []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        s = (swing >= lo) & (swing < hi)
+        if s.sum() >= 50:
+            labs.append(f"{lo}-{hi}"); rt.append(np.median(np.abs(e_t[s]))); rp.append(np.median(np.abs(e_p[s])))
+    x = np.arange(len(labs))
+    axs[2].bar(x - 0.2, rt, 0.4, label="TCN", color="C0"); axs[2].bar(x + 0.2, rp, 0.4, label="rod prior only", color="C7")
+    axs[2].set_xticks(x); axs[2].set_xticklabels(labs, fontsize=8); axs[2].set_ylabel("median |error| [deg]")
+    axs[2].set_xlabel("max(|alpha|,|beta|) ground truth [deg]"); axs[2].legend(); axs[2].set_title("Median absolute angle error")
+    fig.suptitle("Rod-direction prior from T_psi vs label (test, steady)"); fig.tight_layout()
+    _save_fig(fig, fig_dir, "fig10_rod_prior_quality")
+
+    fig, ax = plt.subplots(1, 1, figsize=(7.5, 4))
+    bins = np.linspace(0, 90, 46)
+    for name, st in stores.items():
+        idx = st.steady_idx[:: max(1, len(st.steady_idx) // 400000)]
+        amp = np.degrees(torch.maximum(st.Y[idx, 2].abs(), st.Y[idx, 3].abs()).cpu().numpy())
+        ax.hist(amp, bins=bins, histtype="step", density=True, label=f"{name} (>{large_deg:g} deg: {100 * float((amp > large_deg).mean()):.1f}%)")
+    ax.axvline(large_deg, color="gray", ls="--", lw=1); ax.set_yscale("log")
+    ax.set_xlabel("max(|alpha|,|beta|) [deg]"); ax.set_ylabel("density"); ax.set_title("Swing-amplitude distribution (steady rows)"); ax.legend()
+    fig.tight_layout(); _save_fig(fig, fig_dir, "fig11_swing_amplitude_distribution")
+
+
+def plot_horizon_metrics(res: Dict[str, Any], horizons: Sequence[int], fs_hz: float, fig_dir: Path) -> None:
+    plt = _plt()
+    ms = [h * 1000.0 / fs_hz for h in horizons]
+    th, dh = res["horizons"], res["damp_horizons"]
+    fig, axs = plt.subplots(1, 3, figsize=(15, 4))
+    axs[0].plot(ms, [th[h]["rmse_active_nm"] for h in horizons], "o-", label="model")
+    axs[0].plot(ms, [th[h]["zero_baseline_rmse_nm"] for h in horizons], "s--", label="zero compensation")
+    axs[0].plot(ms, [th[h]["persistence_h0_rmse_nm"] for h in horizons], "^:", label="persistence of tau(t)")
+    axs[0].set_ylabel("tau_comp RMSE [N.m]")
+    axs[1].plot(ms, [th[h].get("r2_x", np.nan) for h in horizons], "o-", label="tau_x")
+    axs[1].plot(ms, [th[h].get("r2_y", np.nan) for h in horizons], "s-", label="tau_y")
+    axs[1].plot(ms, [dh[h].get("r2_x", np.nan) for h in horizons], "o--", label="a_damp_x")
+    axs[1].plot(ms, [dh[h].get("r2_y", np.nan) for h in horizons], "s--", label="a_damp_y")
+    axs[1].set_ylabel("R$^2$")
+    axs[2].plot(ms, [dh[h].get("rmse_ms2", np.nan) for h in horizons], "o-", label="model")
+    axs[2].plot(ms, [dh[h].get("zero_baseline_rmse_ms2", np.nan) for h in horizons], "s--", label="zero reference")
+    axs[2].set_ylabel("a_damp RMSE [m/s$^2$]")
+    for ax in axs:
+        ax.set_xlabel("prediction horizon [ms]"); ax.legend()
+    fig.suptitle("Test set: multi-horizon prediction quality (motor-lag compensation)"); fig.tight_layout()
+    _save_fig(fig, fig_dir, "fig07_test_horizon_metrics")
+
+
+def plot_strata(strata: Dict[str, Dict[str, Any]], fig_dir: Path) -> None:
+    groups = strata.get("steady", {})
+    if not groups:
+        return
+    plt = _plt()
+    names = list(groups)
+    ang = [groups[n]["swing"]["angle_rmse_deg"] for n in names]
+    rate = [groups[n]["swing"]["rate_rmse_rads"] for n in names]
+    red = [groups[n]["tau_reduction_vs_zero_deploy_pct"] for n in names]
+    r2 = [groups[n]["swing"]["r2_alpha_psi"] for n in names]
+    fig, axs = plt.subplots(2, 2, figsize=(13, 8))
+    for ax, v, t, c in ((axs[0, 0], ang, "Swing-angle RMSE [deg]", "C0"), (axs[0, 1], rate, "Swing-rate RMSE [rad/s]", "C1"),
+                        (axs[1, 0], red, "tau RMSE reduction vs zero @ deploy [%]", "C2"), (axs[1, 1], r2, "R$^2$ of alpha", "C4")):
+        ax.bar(range(len(names)), v, color=c); ax.set_title(t)
+        ax.set_xticks(range(len(names))); ax.set_xticklabels(names, rotation=70, ha="right", fontsize=8)
+    fig.suptitle("Test set (steady): stratified by rope length, payload mass, hook offset and trajectory type"); fig.tight_layout()
+    _save_fig(fig, fig_dir, "fig08_test_strata")
+
+
+@torch.no_grad()
+def plot_episode_timeseries(model, store, nrm: V4Norms, deploy_idx: int, fs_hz: float, fig_dir: Path,
+                            n_episodes: int = 3, max_seconds: float = 40.0) -> None:
+    """Ground truth vs prediction on contiguous segments of test episodes (largest swing, median, smallest)."""
+    if len(store.steady_ep_lens) == 0:
+        return
+    plt = _plt()
+    starts, lens = store.steady_ep_starts.cpu().numpy(), store.steady_ep_lens.cpu().numpy()
+    amp = []
+    for s, n in zip(starts, lens):
+        g = store.steady_idx[int(s): int(s) + int(n)]
+        amp.append(float(store.Y[g[::25], 2:4].abs().max().item()))
+    order = np.argsort(amp)
+    picks = [order[-1], order[len(order) // 2], order[0]][:n_episodes]
+    n_max = int(max_seconds * fs_hz)
+    for rank, e in enumerate(picks):
+        g = store.steady_idx[int(starts[e]): int(starts[e]) + min(int(lens[e]), n_max)]
+        P = collect_predictions(model, store, nrm, g, deploy_idx)
+        t = np.arange(len(g)) / fs_hz
+        in3 = store.P[g[0]].cpu().numpy()
+        fig, axs = plt.subplots(4, 2, figsize=(14, 10), sharex=True)
+        d = 180 / np.pi
+        spec = ((axs[0, 0], P["sw_true"][:, 0] * d, P["sw_pred"][:, 0] * d, "alpha [deg]"), (axs[0, 1], P["sw_true"][:, 1] * d, P["sw_pred"][:, 1] * d, "beta [deg]"),
+                (axs[1, 0], P["sw_true"][:, 2] * d, P["sw_pred"][:, 2] * d, "d_alpha [deg/s]"), (axs[1, 1], P["sw_true"][:, 3] * d, P["sw_pred"][:, 3] * d, "d_beta [deg/s]"),
+                (axs[2, 0], P["comp_true"][:, 0], P["comp_pred"][:, 0], "tau_comp_x [N.m]"), (axs[2, 1], P["comp_true"][:, 1], P["comp_pred"][:, 1], "tau_comp_y [N.m]"),
+                (axs[3, 0], P["comp_true"][:, 2], P["comp_pred"][:, 2], "a_damp_psi_x [m/s$^2$]"), (axs[3, 1], P["comp_true"][:, 3], P["comp_pred"][:, 3], "a_damp_psi_y [m/s$^2$]"))
+        for ax, yt, yp, lab in spec:
+            ax.plot(t, yt, color="k", lw=1.2, label="ground truth"); ax.plot(t, yp, color="C3", lw=1.0, label="TCN prediction")
+            ax.set_ylabel(lab)
+        axs[0, 0].legend(ncol=2); axs[3, 0].set_xlabel("time [s]"); axs[3, 1].set_xlabel("time [s]")
+        fig.suptitle(f"Test episode ({['largest swing', 'median swing', 'smallest swing'][rank]}): mp={in3[1]:.2f} kg, L={in3[5]:.2f} m, "
+                     f"hook offset=({in3[2] * 1000:.0f}, {in3[3] * 1000:.0f}) mm; tau/a_damp at deploy horizon")
+        fig.tight_layout(); _save_fig(fig, fig_dir, f"fig09_test_timeseries_{rank + 1}")
+
+
+def make_report_figures(model, test_store, nrm: V4Norms, history: List[Dict[str, Any]], best_epoch: int,
+                        steady_res: Dict[str, Any], strata: Dict[str, Dict[str, Any]], horizons: Sequence[int],
+                        deploy_idx: int, fs_hz: float, out_dir: Path, stores: Optional[Dict[str, Any]] = None,
+                        large_deg: float = V4_LARGE_SWING_DEG) -> Path:
+    fig_dir = out_dir / "figures"
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    plot_training_history(history, best_epoch, fig_dir)
+    P = collect_predictions(model, test_store, nrm, test_store.steady_idx[::4], deploy_idx)
+    plot_test_scatter(P, horizons[deploy_idx] * 1000.0 / fs_hz, fig_dir)
+    plot_error_analysis(P, fig_dir)
+    plot_rod_prior_and_distribution(P, stores or {"test": test_store}, large_deg, fig_dir)
+    if steady_res:
+        plot_horizon_metrics(steady_res, horizons, fs_hz, fig_dir)
+    plot_strata(strata, fig_dir)
+    plot_episode_timeseries(model, test_store, nrm, deploy_idx, fs_hz, fig_dir)
+    print(f"[FIGURES] saved PNG+PDF to {fig_dir}")
+    return fig_dir
+
+
+EPISODE_REPORT_CSV = "episode_errors_v4.csv"
+
+
+def episode_level_summary(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Distribution of per-episode metrics (median / IQR / P90 / trimmed mean) and pooled RMSE without the worst episodes."""
+    out: Dict[str, Any] = {"n_episodes": len(rows)}
+    for k in ("angle_rmse_deg", "rate_rmse_degps", "tau_reduction_pct", "tau_rmse_nm"):
+        v = np.sort(np.array([r[k] for r in rows], dtype=np.float64))
+        keep = v[: max(1, int(np.floor(0.95 * len(v))))] if k != "tau_reduction_pct" else v[int(np.ceil(0.05 * len(v))):]
+        out[k] = {"median": float(np.median(v)), "p25": float(np.percentile(v, 25)), "p75": float(np.percentile(v, 75)),
+                  "p90": float(np.percentile(v, 90)), "mean": float(v.mean()), "trimmed_mean_drop5pct": float(keep.mean())}
+    by_sse = sorted(rows, key=lambda r: -r["sse_angle"])
+    n_tot = sum(r["n_rows"] for r in rows)
+    out["pooled_angle_rmse_deg_excl_worst_k"] = {}
+    for k in (0, 1, 3, 5, 10):
+        rest = by_sse[k:]
+        n = sum(r["n_rows"] for r in rest)
+        out["pooled_angle_rmse_deg_excl_worst_k"][str(k)] = float(np.degrees(np.sqrt(sum(r["sse_angle"] for r in rest) / max(2 * n, 1))))
+    out["worst_episode_ids"] = [int(r["episode_id"]) for r in by_sse[:10]]
+    out["n_rows_total"] = int(n_tot)
+    return out
+
+
+@torch.no_grad()
+def analyze_test_episodes(model, store, nrm: V4Norms, ds: Dict[str, Any], deploy_idx: int, fs_hz: float, out_dir: Path,
+                          stride: int = 2, large_deg: float = 45.0) -> Dict[str, Any]:
+    """Per-episode error table (steady windows) -> CSV + console ranking + fig12. Shows where the global RMSE comes from."""
+    src = getattr(store, "steady_ep_src", None)
+    starts, lens = store.steady_ep_starts.cpu().numpy(), store.steady_ep_lens.cpu().numpy()
+    if not src or len(src) != len(starts):
+        print("[EPISODES] steady-episode map unavailable; skipped.")
+        return {}
+    rows: List[Dict[str, Any]] = []
+    for k, (s0, n0) in enumerate(zip(starts, lens)):
+        g = store.steady_idx[int(s0): int(s0) + int(n0): stride]
+        if len(g) == 0:
+            continue
+        P = collect_predictions(model, store, nrm, g, deploy_idx)
+        e_a = P["sw_pred"][:, :2] - P["sw_true"][:, :2]
+        e_r = P["sw_pred"][:, 2:] - P["sw_true"][:, 2:]
+        e_p = P["prior"] - P["sw_true"][:, :2]
+        e_t = P["comp_pred"][:, :2] - P["comp_true"][:, :2]
+        amp = np.degrees(np.max(np.abs(P["sw_true"][:, :2]), axis=1))
+        big = amp > large_deg
+        in3 = np.asarray(ds["test_in3"][src[k]], dtype=np.float64)
+        tz = float(np.sqrt(np.mean(P["comp_true"][:, :2] ** 2)))
+        rows.append({
+            "episode_id": int(ds["test_ids"][src[k]]), "traj_type": int(ds["test_traj_type"][src[k]]),
+            "mp_kg": float(in3[1]), "L_m": float(in3[5]), "hook_offset_mm": float(1000.0 * np.hypot(in3[2], in3[3])),
+            "n_rows": int(len(g)), "max_swing_deg": float(amp.max()), "frac_swing_gt_large": float(big.mean()),
+            "angle_rmse_deg": float(np.degrees(np.sqrt(np.mean(e_a ** 2)))),
+            "prior_angle_rmse_deg": float(np.degrees(np.sqrt(np.mean(e_p ** 2)))),
+            "rate_rmse_degps": float(np.degrees(np.sqrt(np.mean(e_r ** 2)))),
+            "tau_rmse_nm": float(np.sqrt(np.mean(e_t ** 2))),
+            "tau_reduction_pct": float(100.0 * (1.0 - np.sqrt(np.mean(e_t ** 2)) / max(tz, 1e-9))),
+            "sse_angle": float(np.sum(e_a ** 2)), "sse_angle_large": float(np.sum(e_a[big] ** 2)),
+        })
+    if not rows:
+        return {}
+    tot = sum(r["sse_angle"] for r in rows)
+    tot_big = sum(r["sse_angle_large"] for r in rows)
+    for r in rows:
+        r["sse_share"] = r["sse_angle"] / max(tot, 1e-12)
+    order = sorted(rows, key=lambda r: -r["sse_share"])
+    cum = np.cumsum([r["sse_share"] for r in order])
+    keys = list(rows[0].keys())
+    lines = [",".join(keys)] + [",".join(repr(r[k]) for k in keys) for r in order]
+    (out_dir / EPISODE_REPORT_CSV).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"[EPISODES] {len(rows)} test episodes | top-5 / top-10 / top-20 episodes carry {100 * cum[min(4, len(cum) - 1)]:.0f}% / "
+          f"{100 * cum[min(9, len(cum) - 1)]:.0f}% / {100 * cum[min(19, len(cum) - 1)]:.0f}% of the squared angle error | "
+          f"rows with swing > {large_deg:g} deg carry {100 * tot_big / max(tot, 1e-12):.0f}%")
+    print("  rank  id  traj   mp[kg]  L[m]  off[mm]  maxSwing  frac>L  angRMSE  priorRMSE  tau-red%  share%")
+    for i, r in enumerate(order[:12], 1):
+        print(f"  {i:>4} {r['episode_id']:>4} {r['traj_type']:>4} {r['mp_kg']:7.3f} {r['L_m']:5.2f} {r['hook_offset_mm']:7.1f} "
+              f"{r['max_swing_deg']:8.1f} {r['frac_swing_gt_large']:7.2f} {r['angle_rmse_deg']:8.2f} {r['prior_angle_rmse_deg']:9.2f} "
+              f"{r['tau_reduction_pct']:8.1f} {100 * r['sse_share']:6.1f}")
+    for t in sorted({r["traj_type"] for r in rows}):
+        sel = [r for r in rows if r["traj_type"] == t]
+        print(f"  traj_type {t}: {len(sel):>3} episodes, {100 * sum(r['sse_share'] for r in sel):5.1f}% of angle SSE, "
+              f"episode-median angle RMSE {np.median([r['angle_rmse_deg'] for r in sel]):.2f} deg")
+    summary = episode_level_summary(rows)
+    print("[EPISODES] robust, episode-level metrics (each test episode counts once):")
+    for k in ("angle_rmse_deg", "rate_rmse_degps", "tau_reduction_pct"):
+        d = summary[k]
+        print(f"  {k:<18} median={d['median']:.2f} IQR=[{d['p25']:.2f},{d['p75']:.2f}] p90={d['p90']:.2f} "
+              f"mean={d['mean']:.2f} trimmed-mean(drop worst 5%)={d['trimmed_mean_drop5pct']:.2f}")
+    print("  pooled angle RMSE [deg] after excluding the worst k episodes: " +
+          ", ".join(f"k={k}: {v:.2f}" for k, v in summary["pooled_angle_rmse_deg_excl_worst_k"].items()))
+    try:
+        plt = _plt()
+        fig, axs = plt.subplots(1, 2, figsize=(12, 4.2))
+        axs[0].plot(np.arange(1, len(cum) + 1), 100 * cum, "o-", ms=3)
+        axs[0].set_xlabel("episodes sorted by contribution"); axs[0].set_ylabel("cumulative share of squared angle error [%]")
+        axs[0].set_title("Where the angle error comes from (test, steady)")
+        sc = axs[1].scatter([r["max_swing_deg"] for r in rows], [r["angle_rmse_deg"] for r in rows],
+                            c=[r["traj_type"] for r in rows], cmap="tab10", s=[10 + 400 * r["sse_share"] * len(rows) ** 0.5 for r in rows], alpha=0.8)
+        axs[1].set_xlabel("episode max swing [deg]"); axs[1].set_ylabel("episode angle RMSE [deg]")
+        axs[1].set_title("Per-episode error (colour: trajectory type, size: error share)")
+        fig.colorbar(sc, ax=axs[1], label="traj_type")
+        fig.tight_layout()
+        fig_dir = out_dir / "figures"; fig_dir.mkdir(parents=True, exist_ok=True)
+        _save_fig(fig, fig_dir, "fig12_error_by_episode")
+    except Exception as exc:
+        print(f"[WARN] fig12 failed: {type(exc).__name__}: {exc}")
+    return summary
+
+
+# ==============================================================================
+# 13. V4 TRAINING ENTRY POINT
 # ==============================================================================
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Train Dual-Rate Causal TCN v3 (FiLM + Offset Bottleneck + Exact Physics)")
+    p = argparse.ArgumentParser(description="Train v4: physics-informed dual-rate causal TCN (swing state + CoG torque + damping reference)")
     p.add_argument("--dataset", type=Path, default=DATASET_PATH)
     p.add_argument("--stats", type=Path, default=STATS_PATH)
-    p.add_argument("--out_dir", type=Path, default=OUTPUT_DIR)
-    p.add_argument(
-        "--resume",
-        type=Path,
-        default=RESUME_CHECKPOINT,
-        help="Đường dẫn checkpoint (.pt) để mở lại training (ví dụ checkpoints_v3/last_dual_rate_tcn_v3.pt)",
-    )
-    p.add_argument(
-        "--reset_patience",
-        action="store_true",
-        default=RESET_PATIENCE_ON_RESUME,
-        help="Đặt lại bad_epochs=0 khi resume",
-    )
+    p.add_argument("--out_dir", type=Path, default=V4_OUTPUT_DIR)
+    p.add_argument("--resume", type=Path, default=RESUME_CHECKPOINT, help="v4 checkpoint (.pt) to continue from")
+    p.add_argument("--reset_patience", action="store_true", default=RESET_PATIENCE_ON_RESUME)
+    p.add_argument("--device", default=DEFAULT_DEVICE)
+    p.add_argument("--seed", type=int, default=RANDOM_SEED)
     p.add_argument("--horizons", type=int, nargs="+", default=list(HORIZONS))
+    p.add_argument("--epochs", type=int, default=V4_EPOCHS)
+    p.add_argument("--samples_per_epoch", type=int, default=SAMPLES_PER_EPOCH)
+    p.add_argument("--batch_size", type=int, default=BATCH_SIZE)
+    p.add_argument("--lr", type=float, default=V4_LEARNING_RATE)
+    p.add_argument("--weight_decay", type=float, default=WEIGHT_DECAY)
+    p.add_argument("--cold_start_prob", type=float, default=COLD_START_PROB)
+    p.add_argument("--sampling_alpha", type=float, default=EPISODE_SAMPLING_ALPHA)
     p.add_argument("--fast_ch", type=int, default=FAST_CHANNELS)
     p.add_argument("--slow_ch", type=int, default=SLOW_CHANNELS)
     p.add_argument("--fusion_dim", type=int, default=FUSION_DIM)
     p.add_argument("--kernel_size", type=int, default=KERNEL_SIZE)
     p.add_argument("--dropout", type=float, default=DROPOUT)
-    p.add_argument("--epochs", type=int, default=EPOCHS)
-    p.add_argument("--samples_per_epoch", type=int, default=SAMPLES_PER_EPOCH)
-    p.add_argument("--batch_size", type=int, default=BATCH_SIZE)
-    p.add_argument("--cold_start_prob", type=float, default=COLD_START_PROB)
-    p.add_argument("--sampling_alpha", type=float, default=EPISODE_SAMPLING_ALPHA)
-    p.add_argument("--lr", type=float, default=LEARNING_RATE)
-    p.add_argument("--weight_decay", type=float, default=WEIGHT_DECAY)
-    p.add_argument("--w_torque", type=float, default=TORQUE_LOSS_WEIGHT)
-    p.add_argument("--w_slope", type=float, default=TORQUE_SLOPE_LOSS_WEIGHT)
-    p.add_argument("--w_payload", "--w_swing", dest="w_payload", type=float, default=PAYLOAD_LOSS_WEIGHT)
-    p.add_argument("--w_offset", type=float, default=OFFSET_LOSS_WEIGHT)
-    p.add_argument("--torque_loss", choices=("huber", "mse"), default=TORQUE_LOSS_TYPE)
-    p.add_argument("--payload_loss", choices=("huber", "mse"), default=PAYLOAD_LOSS_TYPE)
-    p.add_argument("--offset_loss", choices=("huber", "mse"), default=OFFSET_LOSS_TYPE)
-    p.add_argument("--physics_weight", type=float, default=PHYSICS_LOSS_WEIGHT)
-    p.add_argument("--huber_delta_tau", type=float, default=HUBER_DELTA_TAU)
-    p.add_argument(
-        "--huber_delta_payload",
-        "--huber_delta_swing",
-        dest="huber_delta_payload",
-        type=float,
-        default=HUBER_DELTA_PAYLOAD,
-    )
-    p.add_argument("--huber_delta_offset", type=float, default=HUBER_DELTA_OFFSET)
     p.add_argument("--ema_decay", type=float, default=EMA_DECAY)
+    p.add_argument("--loss", choices=("huber", "mse"), default="huber")
+    p.add_argument("--huber_delta", type=float, default=1.0)
+    # supervised weights
+    p.add_argument("--w_state", type=float, default=V4_W_STATE)
+    p.add_argument("--w_tau", type=float, default=V4_W_TAU)
+    p.add_argument("--w_damp", type=float, default=V4_W_DAMP, help="swing-damping acceleration head; 0 disables its loss")
+    p.add_argument("--w_slope", type=float, default=V4_W_SLOPE)
+    p.add_argument("--w_offset", type=float, default=V4_W_OFFSET)
+    p.add_argument("--swing_oversample", type=float, default=V4_SWING_OVERSAMPLE,
+                   help="fraction of each epoch sampled from large-swing rows (0 = v3 sampling)")
+    p.add_argument("--large_swing_deg", type=float, default=V4_LARGE_SWING_DEG)
+    p.add_argument("--w_state_large", type=float, default=V4_W_STATE_LARGE,
+                   help="amplitude-dependent state-loss weight slope k (0 = uniform weighting)")
+    p.add_argument("--w_state_large_cap", type=float, default=V4_W_STATE_LARGE_CAP)
+    p.add_argument("--robust_score_mix", type=float, default=V4_ROBUST_SCORE_MIX,
+                   help="share of the P99-winsorised RMSE in the checkpoint-selection angle/rate terms (0 = plain RMSE)")
+    # dynamics_torch weights
+    p.add_argument("--physics_weight", type=float, default=V4_W_PHYS_ACC, help="swing-row Euler-Lagrange residual")
+    p.add_argument("--w_tau_phys", type=float, default=V4_W_PHYS_TAU, help="tau decoded from predicted state")
+    p.add_argument("--w_damp_phys", type=float, default=V4_W_PHYS_DAMP, help="damping reference at predicted state")
+    p.add_argument("--w_kinematic", type=float, default=V4_W_KINEMATIC)
+    p.add_argument("--kinematic_lag", type=int, default=V4_KINEMATIC_LAG_STEPS)
+    p.add_argument("--kinematic_frac", type=float, default=V4_KINEMATIC_BATCH_FRACTION)
+    p.add_argument("--physics_ramp_epochs", type=int, default=V4_PHYSICS_RAMP_EPOCHS)
+    p.add_argument("--accel_scale", type=float, default=V4_ACCEL_LOSS_SCALE)
+    # swing-damping reference definition
+    p.add_argument("--damp_kappa", type=float, default=DAMP_KAPPA)
+    p.add_argument("--damp_zeta", type=float, default=DAMP_ZETA)
+    p.add_argument("--damp_accel_max", type=float, default=DAMP_ACCEL_MAX_MS2)
+    # checkpoint selection
+    p.add_argument("--w_tau_score", type=float, default=V4_W_TAU_SCORE)
+    p.add_argument("--w_damp_score", type=float, default=V4_W_DAMP_SCORE)
+    p.add_argument("--patience", type=int, default=V4_PATIENCE)
     p.add_argument("--skip_physics_sanity_check", action="store_true")
-    p.add_argument("--patience", type=int, default=EARLY_STOP_PATIENCE)
-    p.add_argument("--seed", type=int, default=RANDOM_SEED)
-    p.add_argument("--device", type=str, default=DEFAULT_DEVICE)
+    p.add_argument("--skip_export", action="store_true", help="skip streaming/ONNX verification after training")
+    p.add_argument("--no_figures", action="store_true", help="do not write report figures (needs matplotlib)")
     return p.parse_args()
 
 
@@ -2489,663 +3802,384 @@ def main() -> None:
     set_seed(args.seed)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     device = torch.device(args.device)
+    if min(args.w_state, args.w_tau, args.w_damp, args.w_slope, args.w_offset, args.physics_weight,
+           args.w_tau_phys, args.w_damp_phys, args.w_kinematic, args.w_state_large) < 0.0:
+        raise ValueError("All loss weights must be >= 0.")
+    if not (0.0 <= args.swing_oversample < 1.0 and 0.0 <= args.robust_score_mix <= 1.0 and args.w_state_large_cap >= 1.0):
+        raise ValueError("Need 0 <= swing_oversample < 1, 0 <= robust_score_mix <= 1, w_state_large_cap >= 1.")
 
     ds = load_dataset_splits(args.dataset, args.stats)
     print_dataset_audit(ds)
-    win_cfg = ds["window_config"]
-    phys_params = ds["physical_params"]
-    sample_rate_hz = float(win_cfg["fs_hz"])
-    fast_len = int(ds["fast_len"])
-    slow_len = int(ds["slow_len"])
-    slow_stride = int(ds["slow_stride"])
+    win, pp = ds["window_config"], ds["physical_params"]
+    fs_hz = float(win["fs_hz"])
+    fast_len, slow_len, slow_stride = int(ds["fast_len"]), int(ds["slow_len"]), int(ds["slow_stride"])
     offset_scale = float(ds["offset_scale"])
-    mp_idx = int(ds["mp_idx"])
-    l_idx = int(ds["l_idx"])
-
-    if args.physics_weight < 0.0:
-        raise ValueError(f"--physics_weight phải >= 0, nhận được {args.physics_weight}")
-    if args.w_torque < 0.0 or args.w_payload < 0.0 or args.w_offset < 0.0 or args.w_slope < 0.0:
-        raise ValueError("Loss weights phải >= 0.")
-    if args.huber_delta_tau <= 0.0 or args.huber_delta_payload <= 0.0 or args.huber_delta_offset <= 0.0:
-        raise ValueError("Huber delta phải > 0.")
-
     in_dim = ds["train"][0][0].shape[1]
     active_targets = list(ds["active_targets"])
     if len(active_targets) != 6:
-        raise ValueError(f"Dataset active_target_mask cần 6 giá trị, nhận {len(active_targets)}.")
+        raise ValueError(f"Dataset active_target_mask needs 6 values, got {len(active_targets)}.")
     active_tau = active_targets[:2]
     if not any(active_tau):
-        raise ValueError("Dataset không có target torque nào active; không thể huấn luyện/evaluate.")
+        raise ValueError("Dataset has no active torque target.")
+    tau_mode = win.get("tau_mode", "residual")
+    damp_cfg = {"kappa": args.damp_kappa, "zeta": args.damp_zeta, "a_max": args.damp_accel_max}
 
-    if args.physics_weight > 0.0 and not ds["physics_metadata_available"]:
-        raise ValueError(
-            "Dataset không có in3 per-episode hợp lệ. Hãy chạy lại preprocess_dataset_v2.py trước khi bật physics loss."
-        )
-    if args.physics_weight > 0.0 and not ds["physics_state_available"]:
-        raise ValueError(
-            "Dataset thiếu physics_state (24 kênh [q, dq, ddq]). Hãy chạy lại preprocess_dataset_v2.py."
-        )
+    names = ds["feature_names"]
+    missing = [n for n in CTX_FEATURE_NAMES if n not in names]
+    if missing:
+        raise ValueError(f"norm_stats.json input_features lacks {missing}; v4 physics prior needs {CTX_FEATURE_NAMES}.")
+    ctx_idx = [names.index(n) for n in CTX_FEATURE_NAMES]
 
-    quad_payload_dynamics = None
-    if args.physics_weight > 0.0:
-        quad_payload_dynamics, _ = load_payload_dynamics()
-        if PHYSICS_SANITY_CHECK and not args.skip_physics_sanity_check:
-            physics_sanity = offline_physics_sanity_check(ds, device)
-        else:
-            physics_sanity = {"skipped": True}
+    # ---------------- dynamics_torch: required (labels, prior-consistent losses, sanity)
+    if not (ds["physics_metadata_available"] and ds["physics_state_available"]):
+        raise ValueError("v4 needs per-episode in3 and physics_state (re-run preprocess_dataset_v2.py).")
+    dyn_fn, dyn_src = load_payload_dynamics()
+    if args.skip_physics_sanity_check:
+        sanity = {"skipped": True}
     else:
-        physics_sanity = {"skipped": True, "reason": "physics_weight=0"}
-    print(f"[PHYSICS SANITY] {json.dumps(_sanitize_for_json(physics_sanity), ensure_ascii=False, allow_nan=False)}")
+        sanity = {"v3": offline_physics_sanity_check(ds, device), "v4": v4_physics_sanity_check(ds, dyn_fn, device, damp_cfg)}
+    PHYSICS_DEFAULTS["accel_loss_scale"] = float(args.accel_scale)
+    nominal_in3 = torch.tensor(
+        [pp["mq"], pp["mp_nom"], pp["lx_nom"], pp["ly_nom"], pp["lz"], 1.0, pp["g"], pp["Ixx"], pp["Iyy"], pp["Izz"]],
+        device=device, dtype=torch.float32,
+    )
 
+    # ---------------- resume metadata (architecture must match the checkpoint)
     resume_ckpt: Optional[Dict[str, Any]] = None
     if args.resume is not None:
         if not args.resume.is_file():
-            raise FileNotFoundError(f"Không tìm thấy file checkpoint để resume: {args.resume}")
+            raise FileNotFoundError(f"Resume checkpoint not found: {args.resume}")
         resume_ckpt = torch.load(args.resume, map_location="cpu", weights_only=False)
-        ckpt_cfg = resume_ckpt.get("config", {})
-        expected_targets = [
-            "tau_comp_x",
-            "tau_comp_y",
-            "alpha_psi",
-            "beta_psi",
-            "d_alpha_psi",
-            "d_beta_psi",
-        ]
-        if ckpt_cfg.get("target_names") != expected_targets:
-            raise ValueError("Checkpoint không tương thích với schema 6 outputs của train_tcn_v3.")
-        if ckpt_cfg:
-            if (
-                int(ckpt_cfg.get("in_dim", in_dim)) != in_dim
-                or int(ckpt_cfg.get("fast_len", fast_len)) != fast_len
-                or int(ckpt_cfg.get("slow_len", slow_len)) != slow_len
-                or int(ckpt_cfg.get("slow_stride", slow_stride)) != slow_stride
-            ):
-                raise ValueError(
-                    f"Checkpoint không khớp kích thước dataset! "
-                    f"Checkpoint={ckpt_cfg} vs Dataset=(in_dim={in_dim}, fast={fast_len}, slow={slow_len}, stride={slow_stride})"
-                )
-            args.fast_ch = int(ckpt_cfg.get("fast_ch", args.fast_ch))
-            args.slow_ch = int(ckpt_cfg.get("slow_ch", args.slow_ch))
-            args.fusion_dim = int(ckpt_cfg.get("fusion_dim", args.fusion_dim))
-            args.kernel_size = int(ckpt_cfg.get("kernel_size", args.kernel_size))
-            args.dropout = float(ckpt_cfg.get("dropout", args.dropout))
-            if "horizons" in ckpt_cfg:
-                args.horizons = [int(h) for h in ckpt_cfg["horizons"]]
+        cfg = resume_ckpt.get("config", {})
+        if cfg.get("model_version") != "v4" or cfg.get("target_names") != list(COMP_NAMES + SWING_NAMES):
+            raise ValueError("Checkpoint is not a v4 checkpoint with the expected target schema.")
+        if cfg.get("rod_prior") != ROD_PRIOR_ID:
+            raise ValueError("Checkpoint was trained with a different rod-direction prior (beta0 definition changed); "
+                             "it cannot be resumed or re-evaluated with this file. Train from scratch.")
+        if (int(cfg["in_dim"]), int(cfg["fast_len"]), int(cfg["slow_len"]), int(cfg["slow_stride"])) != (in_dim, fast_len, slow_len, slow_stride):
+            raise ValueError("Checkpoint window/in_dim does not match the dataset.")
+        for k in ("fast_ch", "slow_ch", "fusion_dim", "kernel_size"):
+            setattr(args, k, int(cfg[k]))
+        args.dropout = float(cfg["dropout"])
+        args.horizons = [int(h) for h in cfg["horizons"]]
+        damp_cfg = dict(cfg["damp_cfg"])
 
     horizons = tuple(sorted(set(args.horizons)))
+    if DEPLOYMENT_HORIZON not in horizons:
+        raise ValueError(f"Deployment horizon {DEPLOYMENT_HORIZON} must be in --horizons {horizons}.")
+    dep_idx = horizons.index(DEPLOYMENT_HORIZON)
     fast_dils, fast_rf = select_matched_dilations(fast_len, args.kernel_size)
     slow_dils, slow_rf = select_matched_dilations(slow_len, args.kernel_size)
+    print(f"[ARCH] device={device} | in_dim={in_dim} | horizons={horizons} | dynamics={dyn_src} | ctx_idx={dict(zip(CTX_FEATURE_NAMES, ctx_idx))}")
+    print(f"[ARCH] fast len={fast_len} dil={fast_dils} RF={fast_rf} | slow len={slow_len} stride={slow_stride} dil={slow_dils} RF={slow_rf}")
+    print(f"[DAMP] kappa={damp_cfg['kappa']} zeta={damp_cfg['zeta']} a_max={damp_cfg['a_max']} m/s^2 (soft tanh)")
 
-    print(f"[ARCH] Device={device} | in_dim={in_dim} | horizons={horizons} | mp_idx={mp_idx}, l_idx={l_idx}")
-    print(f"[ARCH] Fast branch: len={fast_len} @ {sample_rate_hz:g}Hz -> dilations={fast_dils}, RF={fast_rf}")
-    print(
-        f"[ARCH] Slow branch: len={slow_len} @ {sample_rate_hz/slow_stride:.1f}Hz "
-        f"(stride={slow_stride}) -> dilations={slow_dils}, RF={slow_rf}"
-    )
-
+    # ---------------- GPU stores (every split carries physics_state -> damping labels + dynamics eval)
     x_norm_cfg = {
-        "x_mean": ds["x_mean"],
-        "x_std": ds["x_std"],
-        "x_clip": win_cfg["x_clip"],
-        "x_clip_mode": win_cfg["x_clip_mode"],
-        "soft_clip_knee_ratio": win_cfg["soft_clip_knee_ratio"],
-        "mp_idx": mp_idx,
-        "l_idx": l_idx,
+        "x_mean": ds["x_mean"], "x_std": ds["x_std"], "x_clip": win["x_clip"], "x_clip_mode": win["x_clip_mode"],
+        "soft_clip_knee_ratio": win["soft_clip_knee_ratio"], "mp_idx": ctx_idx[0], "l_idx": ctx_idx[1],
     }
+
+    def make_store(split: str) -> GPUResidentEpisodeStoreV4:
+        return GPUResidentEpisodeStoreV4(
+            *ds[split], fast_len, slow_len, slow_stride, horizons, device,
+            episodes_taut=ds[f"{split}_taut"], episodes_in3=ds[f"{split}_in3"],
+            episodes_physics_state=ds[f"{split}_physics_state"], episodes_traj_type=ds[f"{split}_traj_type"],
+            physical_params=pp, x_norm_cfg=x_norm_cfg, dyn_fn=dyn_fn, limits=pp, damp_cfg=damp_cfg,
+        )
 
     t_load = time.perf_counter()
-    train_store = GPUResidentEpisodeStore(
-        *ds["train"],
-        fast_len,
-        slow_len,
-        slow_stride,
-        horizons,
-        device,
-        episodes_taut=ds["train_taut"],
-        episodes_in3=ds["train_in3"],
-        episodes_physics_state=ds["train_physics_state"],
-        episodes_traj_type=ds["train_traj_type"],
-        physical_params=phys_params,
-        x_norm_cfg=x_norm_cfg,
-    )
-    val_store = GPUResidentEpisodeStore(
-        *ds["val"],
-        fast_len,
-        slow_len,
-        slow_stride,
-        horizons,
-        device,
-        episodes_taut=ds["val_taut"],
-        episodes_in3=ds["val_in3"],
-        episodes_physics_state=None,
-        episodes_traj_type=ds["val_traj_type"],
-        physical_params=phys_params,
-        x_norm_cfg=x_norm_cfg,
-    )
-    test_store = GPUResidentEpisodeStore(
-        *ds["test"],
-        fast_len,
-        slow_len,
-        slow_stride,
-        horizons,
-        device,
-        episodes_taut=ds["test_taut"],
-        episodes_in3=ds["test_in3"],
-        episodes_physics_state=None,
-        episodes_traj_type=ds["test_traj_type"],
-        physical_params=phys_params,
-        x_norm_cfg=x_norm_cfg,
-    )
-    print(
-        f"[DATA] Đã nạp GPU-resident stores trong {time.perf_counter() - t_load:.2f}s | "
-        f"train(steady={len(train_store.steady_idx):,}, cold={len(train_store.cold_idx):,}) | "
-        f"val(steady={len(val_store.steady_idx):,}, cold={len(val_store.cold_idx):,}) | "
-        f"sampling_alpha={args.sampling_alpha:.2f}"
-    )
-    if not train_store.steady_idx.numel() or not val_store.steady_idx.numel() or not test_store.steady_idx.numel():
-        raise ValueError(
-            "Train/validation/test cần có ít nhất một mẫu steady. Kiểm tra split, episode length và slow_len."
-        )
+    train_store, val_store, test_store = make_store("train"), make_store("val"), make_store("test")
+    print(f"[DATA] stores in {time.perf_counter() - t_load:.1f}s (damping labels: train {train_store.label_seconds:.1f}s) | "
+          f"train steady/cold={len(train_store.steady_idx):,}/{len(train_store.cold_idx):,} | "
+          f"val={len(val_store.steady_idx):,}/{len(val_store.cold_idx):,} | test={len(test_store.steady_idx):,}/{len(test_store.cold_idx):,}")
+    if not (train_store.steady_idx.numel() and val_store.steady_idx.numel() and test_store.steady_idx.numel()):
+        raise ValueError("Train/val/test each need steady samples; check split, episode length and slow_len.")
+    n_large = train_store.build_large_swing_pool(args.large_swing_deg)
+    print(f"[SAMPLING] large-swing pool (> {args.large_swing_deg:g} deg): {n_large:,} rows = "
+          f"{100 * n_large / max(1, len(train_store.steady_idx)):.1f}% of train steady rows -> "
+          f"drawn {100 * args.swing_oversample:.0f}% (+ natural share) per epoch | state weight k={args.w_state_large:g} cap={args.w_state_large_cap:g}")
 
-    y_mean_t = torch.tensor(ds["y_mean"], device=device, dtype=torch.float32)
-    y_std_t = torch.tensor(np.maximum(ds["y_std"], 1e-6), device=device, dtype=torch.float32)
-    tau_mean_t = y_mean_t[:2].view(1, 1, 2)
-    tau_std_t = y_std_t[:2].view(1, 1, 2)
-    sw_mean_t = y_mean_t[2:6].view(1, 4)
-    sw_std_t = y_std_t[2:6].view(1, 4)
-    active_tau_t = torch.tensor(active_tau, device=device, dtype=torch.float32).view(1, 1, 2)
-    n_active_tau = max(1.0, float(sum(active_tau)))
+    a_rows = train_store.A[train_store.A_valid]
+    if a_rows.shape[0] < 1000:
+        raise ValueError(f"Only {a_rows.shape[0]} valid damping labels in train; check physics_state/in3.")
+    a_mean_np = a_rows.mean(dim=0).cpu().numpy()
+    a_std_np = a_rows.std(dim=0).cpu().numpy()
+    print(f"[DAMP] train label (yaw-free) mean={a_mean_np.round(4).tolist()} std={a_std_np.round(4).tolist()} m/s^2 | "
+          f"valid rows={a_rows.shape[0]:,} | |a|>=0.98 a_max: {100 * float((a_rows.abs() > 0.98 * damp_cfg['a_max']).float().mean()):.1f}%")
 
-    horizon_weights_np = compute_horizon_weights(horizons, DEPLOYMENT_HORIZON, HORIZON_PRIORITY_SIGMA)
-    horizon_weights_t = torch.tensor(horizon_weights_np, device=device, dtype=torch.float32).view(
-        1, len(horizons), 1
-    )
-    print(
-        f"[LOSS] Horizon weights around H={DEPLOYMENT_HORIZON}: "
-        f"{ {int(h): round(float(w), 3) for h, w in zip(horizons, horizon_weights_np)} }"
-    )
-    if len(horizons) > 1:
-        h_diffs = np.diff(np.asarray(horizons, dtype=np.float32))
-        h_diffs_t = torch.tensor(np.maximum(h_diffs, 1.0), device=device, dtype=torch.float32).view(
-            1, len(horizons) - 1, 1
-        )
-    else:
-        h_diffs_t = None
+    nrm = V4Norms(ds, a_mean_np, a_std_np, device, offset_scale)
+    act_t = torch.tensor(list(active_tau), device=device, dtype=torch.float32).view(1, 1, 2)
+    n_act = max(1.0, float(sum(active_tau)))
+    a_sig = float(np.mean(ds["y_std"][2:4]))
+    r_sig = float(np.mean(ds["y_std"][4:6]))
+    t_sig = float(np.mean(ds["y_std"][:2][np.asarray(active_tau, dtype=bool)]))
+    d_sig = float(np.mean(a_std_np))
+    hw_np = compute_horizon_weights(horizons, DEPLOYMENT_HORIZON, HORIZON_PRIORITY_SIGMA)
+    hw = torch.tensor(hw_np, device=device).view(1, len(horizons), 1)
+    h_diff = torch.tensor(np.maximum(np.diff(np.asarray(horizons, dtype=np.float32)), 1.0), device=device).view(1, -1, 1)
+    phys_eval = {"dyn_fn": dyn_fn, "nominal_in3": nominal_in3, "tau_mode": tau_mode, "limits": pp, "damp_cfg": damp_cfg}
 
-    model = DualRateCausalTCNv3(
-        in_dim=in_dim,
-        fast_dilations=fast_dils,
-        slow_dilations=slow_dils,
-        fast_ch=args.fast_ch,
-        slow_ch=args.slow_ch,
-        fusion_dim=args.fusion_dim,
-        kernel_size=args.kernel_size,
-        dropout=args.dropout,
-        horizons=horizons,
-        mp_idx=mp_idx,
-        l_idx=l_idx,
+    model = PhysicsInformedPayloadTCN(
+        in_dim, fast_dils, slow_dils, args.fast_ch, args.slow_ch, args.fusion_dim, args.kernel_size, args.dropout, horizons,
+        ctx_idx, ds["x_mean"], ds["x_std"], win["x_clip"], win["x_clip_mode"], win["soft_clip_knee_ratio"],
+        ds["y_mean"][2:6], np.maximum(ds["y_std"][2:6], 1e-6), ds["y_mean"][:2], np.maximum(ds["y_std"][:2], 1e-6),
+        offset_scale, pp["mq"], pp["g"], pp["lz"],
     ).to(device)
-    ema_model = ModelEMA(model, decay=args.ema_decay)
+    ema = ModelEMA(model, decay=args.ema_decay)
+    print(f"[MODEL] trainable params={sum(p.numel() for p in model.parameters() if p.requires_grad):,}")
 
-    n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    print(f"[MODEL] Trainable parameters: {n_params:,} | EMA decay={args.ema_decay}")
-
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    scheduler = build_warmup_cosine_scheduler(
-        optimizer,
-        base_lr=args.lr,
-        min_lr=MIN_LEARNING_RATE,
-        warmup_epochs=LR_WARMUP_EPOCHS,
-        total_epochs=args.epochs,
-    )
+    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    sched = build_warmup_cosine_scheduler(opt, args.lr, MIN_LEARNING_RATE, LR_WARMUP_EPOCHS, args.epochs)
     scaler = torch.amp.GradScaler("cuda", enabled=(device.type == "cuda"))
 
-    start_epoch = 1
-    best_val_score = float("inf")
-    best_val_rmse = float("inf")
-    best_epoch = 0
-    bad_epochs = 0
-
+    start_epoch, best_score, best_epoch, bad = 1, float("inf"), 0, 0
+    best_tau = float("inf")
     if resume_ckpt is not None:
         model.load_state_dict(resume_ckpt["model_state_dict"])
-        if "ema_state_dict" in resume_ckpt:
-            ema_model.load_state_dict(resume_ckpt["ema_state_dict"])
-        else:
-            ema_model = ModelEMA(model, decay=args.ema_decay)
-
-        completed_epoch = int(resume_ckpt.get("epoch", 0))
-        start_epoch = completed_epoch + 1
-        best_val_score = float(resume_ckpt.get("best_val_score", float("inf")))
-        best_val_rmse = float(resume_ckpt.get("best_val_rmse", float("inf")))
-        best_epoch = int(resume_ckpt.get("best_epoch", completed_epoch))
-        bad_epochs = 0 if args.reset_patience else int(resume_ckpt.get("bad_epochs", 0))
-
-        if "optimizer_state_dict" in resume_ckpt:
-            optimizer.load_state_dict(resume_ckpt["optimizer_state_dict"])
-        if "scaler_state_dict" in resume_ckpt and device.type == "cuda":
+        ema.load_state_dict(resume_ckpt["ema_state_dict"])
+        done = int(resume_ckpt.get("epoch", 0))
+        start_epoch = done + 1
+        best_score = float(resume_ckpt.get("best_val_score", best_score))
+        best_tau = float(resume_ckpt.get("best_val_rmse", best_tau))
+        best_epoch = int(resume_ckpt.get("best_epoch", done))
+        bad = 0 if args.reset_patience else int(resume_ckpt.get("bad_epochs", 0))
+        opt.load_state_dict(resume_ckpt["optimizer_state_dict"])
+        if device.type == "cuda" and "scaler_state_dict" in resume_ckpt:
             scaler.load_state_dict(resume_ckpt["scaler_state_dict"])
-
-        prev_total_epochs = int(resume_ckpt.get("total_epochs", args.epochs))
-        if "scheduler_state_dict" in resume_ckpt and args.epochs == prev_total_epochs:
-            scheduler.load_state_dict(resume_ckpt["scheduler_state_dict"])
+        if args.epochs == int(resume_ckpt.get("total_epochs", args.epochs)):
+            sched.load_state_dict(resume_ckpt["scheduler_state_dict"])
         else:
-            for pg in optimizer.param_groups:
+            for pg in opt.param_groups:
                 pg["initial_lr"] = args.lr
-            scheduler = build_warmup_cosine_scheduler(
-                optimizer,
-                base_lr=args.lr,
-                min_lr=MIN_LEARNING_RATE,
-                warmup_epochs=LR_WARMUP_EPOCHS,
-                total_epochs=args.epochs,
-                last_epoch=completed_epoch - 1,
-            )
-            if args.epochs > prev_total_epochs and not args.reset_patience:
-                bad_epochs = 0
-
+            sched = build_warmup_cosine_scheduler(opt, args.lr, MIN_LEARNING_RATE, LR_WARMUP_EPOCHS, args.epochs, last_epoch=done - 1)
+            if args.epochs > int(resume_ckpt.get("total_epochs", args.epochs)) and not args.reset_patience:
+                bad = 0
         restore_rng_state(resume_ckpt.get("rng_state"))
-        print(
-            f"[RESUME] Đã nạp checkpoint '{args.resume}' (completed_epoch={completed_epoch}) -> "
-            f"tiếp tục từ Epoch {start_epoch}/{args.epochs} | "
-            f"best_val_score={best_val_score:.5f} (epoch {best_epoch}) | bad_epochs={bad_epochs}"
-        )
+        print(f"[RESUME] {args.resume} done_epoch={done} -> start {start_epoch}/{args.epochs} | best={best_score:.5f}@{best_epoch} | bad={bad}")
 
-    config_dict = {
-        "model_version": "v3",
-        "in_dim": in_dim,
-        "fast_len": fast_len,
-        "slow_len": slow_len,
-        "slow_stride": slow_stride,
-        "fast_dilations": fast_dils,
-        "slow_dilations": slow_dils,
-        "fast_ch": args.fast_ch,
-        "slow_ch": args.slow_ch,
-        "fusion_dim": args.fusion_dim,
-        "kernel_size": args.kernel_size,
-        "dropout": args.dropout,
-        "horizons": list(horizons),
-        "horizon_weights": horizon_weights_np.tolist(),
-        "mp_idx": mp_idx,
-        "l_idx": l_idx,
-        "active_targets": active_targets,
-        "target_names": [
-            "tau_comp_x",
-            "tau_comp_y",
-            "alpha_psi",
-            "beta_psi",
-            "d_alpha_psi",
-            "d_beta_psi",
-        ],
-        "sampling_alpha": args.sampling_alpha,
-        "torque_loss": args.torque_loss,
-        "payload_loss": args.payload_loss,
-        "offset_loss": args.offset_loss,
-        "w_torque": args.w_torque,
-        "w_slope": args.w_slope,
-        "w_payload": args.w_payload,
-        "w_offset": args.w_offset,
-        "physics_weight": args.physics_weight,
-        "physics_warmup_epochs": PHYSICS_WARMUP_EPOCHS,
-        "physics_ramp_end_epoch": PHYSICS_RAMP_END_EPOCH,
-        "huber_delta_tau": args.huber_delta_tau,
-        "huber_delta_payload": args.huber_delta_payload,
-        "huber_delta_offset": args.huber_delta_offset,
-        "ema_decay": args.ema_decay,
-        "deployment_safety": {
-            "horizon_steps": DEPLOYMENT_HORIZON,
-            "fade_in_seconds": DEPLOYMENT_FADE_IN_SECONDS,
-            "tau_max_nm": DEPLOYMENT_TAU_MAX_NM,
-            "tau_slew_nm_per_s": DEPLOYMENT_TAU_SLEW_NM_PER_S,
-            "max_swing_rad": DEPLOYMENT_MAX_SWING_RAD,
+    config = {
+        "model_version": "v4", "rod_prior": ROD_PRIOR_ID, "in_dim": in_dim, "fast_len": fast_len, "slow_len": slow_len, "slow_stride": slow_stride,
+        "fast_dilations": fast_dils, "slow_dilations": slow_dils, "fast_ch": args.fast_ch, "slow_ch": args.slow_ch,
+        "fusion_dim": args.fusion_dim, "kernel_size": args.kernel_size, "dropout": args.dropout,
+        "horizons": list(horizons), "horizon_weights": hw_np.tolist(), "ctx_idx": ctx_idx,
+        "ctx_feature_names": list(CTX_FEATURE_NAMES), "active_targets": active_targets,
+        "target_names": list(COMP_NAMES + SWING_NAMES), "tau_mode": tau_mode, "damp_cfg": damp_cfg,
+        "compensation_spec": {
+            "tau_comp_x/y": "N.m, body-frame roll/pitch torque, dataset label W^-1(Q_full-Q_nom)[3:6]; = -(r_hook x T_rod)_xy + dynamic remainder",
+            "a_damp_psi_x/y": "m/s^2, yaw-free frame (rotate by +psi to NED). Horizontal UAV acceleration that makes the swing follow "
+                              "ddq_s*=-wn^2 q_s-2 zeta wn dq_s (wn=kappa sqrt(g/L)), soft-saturated by a_max. Feed-forward reference: "
+                              "closed-loop effect NOT validated (needs SITL/Simulink).",
         },
-        "physics_sanity": physics_sanity,
-        "physical_params": phys_params,
-        "window_config": win_cfg,
-        "physics_safety": PHYSICS_DEFAULTS.copy(),
+        "deployment_safety": {
+            "horizon_steps": DEPLOYMENT_HORIZON, "fade_in_seconds": DEPLOYMENT_FADE_IN_SECONDS, "tau_max_nm": DEPLOYMENT_TAU_MAX_NM,
+            "tau_slew_nm_per_s": DEPLOYMENT_TAU_SLEW_NM_PER_S, "max_swing_rad": DEPLOYMENT_MAX_SWING_RAD,
+            "a_damp_max_ms2": DEPLOYMENT_DAMP_ACCEL_MAX_MS2, "a_damp_slew_ms3": DEPLOYMENT_DAMP_SLEW_MS3,
+        },
+        "args": {k: str(v) for k, v in vars(args).items()}, "physics_sanity": sanity,
+        "physical_params": pp, "window_config": win, "physics_safety": PHYSICS_DEFAULTS.copy(),
     }
     norm_dict = {
-        "x_mean": ds["x_mean"],
-        "x_std": ds["x_std"],
-        "y_mean": ds["y_mean"],
-        "y_std": ds["y_std"],
-        "offset_scale": offset_scale,
-        "x_clip": win_cfg["x_clip"],
-        "x_clip_mode": win_cfg["x_clip_mode"],
-        "soft_clip_knee_ratio": win_cfg["soft_clip_knee_ratio"],
+        "x_mean": ds["x_mean"], "x_std": ds["x_std"], "y_mean": ds["y_mean"], "y_std": ds["y_std"],
+        "a_damp_mean": a_mean_np, "a_damp_std": a_std_np, "offset_scale": offset_scale,
+        "x_clip": win["x_clip"], "x_clip_mode": win["x_clip_mode"], "soft_clip_knee_ratio": win["soft_clip_knee_ratio"],
     }
+    best_path, last_path = args.out_dir / "best_tcn_v4.pt", args.out_dir / "last_tcn_v4.pt"
+    history: List[Dict[str, Any]] = []
+    if resume_ckpt is not None and (args.out_dir / HISTORY_JSON).is_file():
+        history = [r for r in json.loads((args.out_dir / HISTORY_JSON).read_text(encoding="utf-8")) if r["epoch"] < start_epoch]
+    hub = (
+        (lambda a, b: F.huber_loss(a, b, reduction="none", delta=args.huber_delta))
+        if args.loss == "huber" else (lambda a, b: F.mse_loss(a, b, reduction="none"))
+    )
+    dt = 1.0 / fs_hz
+    use_phys = (args.physics_weight > 0) or (args.w_tau_phys > 0) or (args.w_damp_phys > 0)
 
-    best_ckpt_path = args.out_dir / "best_dual_rate_tcn_v3.pt"
-    last_ckpt_path = args.out_dir / "last_dual_rate_tcn_v3.pt"
-
-    tau_sigma = float(np.mean(ds["y_std"][:2][np.asarray(active_tau, dtype=bool)]))
-    angle_sigma = float(np.mean(ds["y_std"][2:4]))
-    rate_sigma = float(np.mean(ds["y_std"][4:6]))
+    def eval_pair(store: GPUResidentEpisodeStoreV4, stride: int, with_phys: bool):
+        kw = dict(nrm=nrm, active_tau=active_tau, sample_rate_hz=fs_hz, horizon_weights=hw_np, deploy_idx=dep_idx,
+                  batch_size=EVAL_BATCH_SIZE, eval_stride=stride, phys=phys_eval if with_phys else None)
+        return (evaluate_store_v4(ema.ema, store, mode="steady", **kw), evaluate_store_v4(ema.ema, store, mode="cold", **kw))
 
     if start_epoch > args.epochs:
-        print(
-            f"[INFO] Checkpoint đã hoàn thành {start_epoch - 1} epochs (>= --epochs {args.epochs}). "
-            "Bỏ qua vòng train và chuyển sang đánh giá Test & xuất ONNX."
-        )
+        print(f"[INFO] checkpoint already finished {start_epoch - 1} epochs; skipping to test/export.")
     else:
         try:
             for epoch in range(start_epoch, args.epochs + 1):
                 t0 = time.perf_counter()
                 model.train()
-                lr_now = optimizer.param_groups[0]["lr"]
-                ep_indices = train_store.sample_epoch_indices(
-                    args.samples_per_epoch, args.cold_start_prob, alpha=args.sampling_alpha
-                )
-                epoch_physics_weight = args.physics_weight * min(
-                    1.0,
-                    max(
-                        0.0,
-                        (epoch - PHYSICS_WARMUP_EPOCHS)
-                        / max(1, PHYSICS_RAMP_END_EPOCH - PHYSICS_WARMUP_EPOCHS),
-                    ),
-                )
-
-                total_loss = 0.0
-                total_tau_loss = 0.0
-                total_slope_loss = 0.0
-                total_sw_loss = 0.0
-                total_off_loss = 0.0
-                total_physics_loss = 0.0
-                physics_valid_samples = 0
-                nonfinite_batches = 0
-                n_batches = 0
-
-                for start in range(0, len(ep_indices), args.batch_size):
-                    g_idx = ep_indices[start : start + args.batch_size]
-                    xf, xs, y_tau_phys, y_sw_phys, y_off_phys = train_store.fetch_batch(g_idx)
-
-                    y_tau_norm = (y_tau_phys - tau_mean_t) / tau_std_t
-                    y_sw_norm = (y_sw_phys - sw_mean_t) / sw_std_t
-                    y_off_norm = y_off_phys / offset_scale
-
-                    optimizer.zero_grad(set_to_none=True)
+                lr_now = opt.param_groups[0]["lr"]
+                ep_idx = train_store.sample_epoch_indices(args.samples_per_epoch, args.cold_start_prob, alpha=args.sampling_alpha,
+                                                          large_frac=args.swing_oversample)
+                ramp = min(1.0, epoch / max(1, args.physics_ramp_epochs))
+                w_acc, w_tph, w_dph = args.physics_weight * ramp, args.w_tau_phys * ramp, args.w_damp_phys * ramp
+                acc = {k: 0.0 for k in ("state", "tau", "damp", "slope", "off", "acc", "tphys", "dphys", "kin")}
+                nb = skipped = 0
+                for s in range(0, len(ep_idx), args.batch_size):
+                    g = ep_idx[s: s + args.batch_size]
+                    xf, xs, y_comp, y_sw, y_off, y_mask = train_store.fetch_batch_v4(g)
+                    y_comp_n = (y_comp - nrm.comp_mean) / nrm.comp_std
+                    y_sw_n = (y_sw - nrm.sw_mean) / nrm.sw_std
+                    opt.zero_grad(set_to_none=True)
                     with torch.amp.autocast(device_type=device.type, enabled=(device.type == "cuda")):
-                        tau_pred_norm, payload_pred_norm, offset_pred_norm = model(xf, xs)
-
-                        if args.torque_loss == "huber":
-                            tau_err = F.huber_loss(
-                                tau_pred_norm, y_tau_norm, reduction="none", delta=args.huber_delta_tau
-                            )
+                        comp, st, off = model(xf, xs)
+                        comp, st = comp.float(), st.float()
+                        e_state = hub(st, y_sw_n)
+                        if args.w_state_large > 0.0:
+                            amp = torch.maximum(y_sw[:, 0].abs(), y_sw[:, 1].abs())
+                            w_s = (1.0 + args.w_state_large * amp / (math.pi / 4.0)).clamp(max=args.w_state_large_cap)
+                            l_state = (e_state.mean(dim=1) * w_s).sum() / w_s.sum()
                         else:
-                            tau_err = F.mse_loss(tau_pred_norm, y_tau_norm, reduction="none")
-                        loss_tau = (tau_err * active_tau_t * horizon_weights_t).sum() / (
-                            tau_err.shape[0] * tau_err.shape[1] * n_active_tau
-                        )
-
-                        if h_diffs_t is not None and args.w_slope > 0.0:
-                            pred_slope = (tau_pred_norm[:, 1:, :] - tau_pred_norm[:, :-1, :]) / h_diffs_t
-                            true_slope = (y_tau_norm[:, 1:, :] - y_tau_norm[:, :-1, :]) / h_diffs_t
-                            if args.torque_loss == "huber":
-                                slope_err = F.huber_loss(
-                                    pred_slope, true_slope, reduction="none", delta=args.huber_delta_tau
-                                )
-                            else:
-                                slope_err = F.mse_loss(pred_slope, true_slope, reduction="none")
-                            loss_slope = (slope_err * active_tau_t).sum() / (
-                                slope_err.shape[0] * slope_err.shape[1] * n_active_tau
-                            )
+                            l_state = e_state.mean()
+                        err = hub(comp, y_comp_n)
+                        l_tau = (err[..., :2] * act_t * hw).sum() / (err.shape[0] * err.shape[1] * n_act)
+                        md = y_mask.unsqueeze(-1).float()
+                        l_damp = (err[..., 2:] * md * hw).sum() / (md.sum() * 2.0).clamp_min(1.0)
+                        if args.w_slope > 0 and len(horizons) > 1:
+                            ps = (comp[:, 1:, :2] - comp[:, :-1, :2]) / h_diff
+                            ts = (y_comp_n[:, 1:, :2] - y_comp_n[:, :-1, :2]) / h_diff
+                            l_slope = (hub(ps, ts) * act_t).sum() / (ps.shape[0] * ps.shape[1] * n_act)
                         else:
-                            loss_slope = loss_tau.new_zeros(())
+                            l_slope = l_state.new_zeros(())
+                        l_off = (hub(off.float(), y_off / offset_scale).mean() if args.w_offset > 0 else l_state.new_zeros(()))
+                    sup = (args.w_state * l_state + args.w_tau * l_tau + args.w_damp * l_damp
+                           + args.w_slope * l_slope + args.w_offset * l_off)
 
-                        if args.payload_loss == "huber":
-                            loss_payload = F.huber_loss(
-                                payload_pred_norm,
-                                y_sw_norm,
-                                reduction="mean",
-                                delta=args.huber_delta_payload,
-                            )
-                        else:
-                            loss_payload = F.mse_loss(payload_pred_norm, y_sw_norm, reduction="mean")
-
-                        if args.offset_loss == "huber":
-                            loss_offset = F.huber_loss(
-                                offset_pred_norm,
-                                y_off_norm,
-                                reduction="mean",
-                                delta=args.huber_delta_offset,
-                            )
-                        else:
-                            loss_offset = F.mse_loss(offset_pred_norm, y_off_norm, reduction="mean")
-
-                        supervised_loss = (
-                            args.w_torque * loss_tau
-                            + args.w_slope * loss_slope
-                            + args.w_payload * loss_payload
-                            + args.w_offset * loss_offset
-                        )
-
-                    loss_physics = supervised_loss.new_zeros(())
-                    n_physics_valid = 0
-                    if epoch_physics_weight > 0.0 and quad_payload_dynamics is not None:
-                        phys_state, phys_mask, in3_physics = train_store.fetch_physics_batch(g_idx)
-                        loss_physics, n_physics_valid_t = physics_swing_acceleration_loss(
-                            swing_pred_norm=payload_pred_norm,
-                            physics_state=phys_state,
-                            in3_phys=in3_physics,
-                            y_mean=y_mean_t,
-                            y_std=y_std_t,
-                            physics_valid=phys_mask,
-                            quad_payload_dynamics=quad_payload_dynamics,
-                            physical_limits=phys_params,
-                        )
-                        n_physics_valid = int(n_physics_valid_t.item())
-
-                    loss = supervised_loss + epoch_physics_weight * loss_physics
+                    l_acc = l_tph = l_dph = l_kin = sup.new_zeros(())
+                    if use_phys and (w_acc > 0 or w_tph > 0 or w_dph > 0):
+                        pst, pmask, in3 = train_store.fetch_physics_batch(g)
+                        pr = physics_consistency_v4(st, pst, in3, nrm.y_mean, nrm.y_std, dyn_fn, nominal_in3, tau_mode, pp, damp_cfg)
+                        if w_acc > 0:
+                            e_acc = (pr["acc_pred"] - pr["acc_target"]) / float(args.accel_scale)
+                            l_acc = masked_mean_loss(F.smooth_l1_loss(e_acc, torch.zeros_like(e_acc), reduction="none"), pr["acc_valid"] & pmask)
+                        if w_tph > 0:
+                            e_t = (pr["tau_dec"] - y_comp[:, 0, :2]) / nrm.y_std[:2]
+                            l_tph = masked_mean_loss(F.smooth_l1_loss(e_t, torch.zeros_like(e_t), reduction="none") * act_t[0], pr["tau_valid"] & pmask)
+                        if w_dph > 0:
+                            e_d = (pr["damp_psi"] - y_comp[:, 0, 2:4]) / nrm.a_std
+                            l_dph = masked_mean_loss(F.smooth_l1_loss(e_d, torch.zeros_like(e_d), reduction="none"), pr["damp_valid"] & y_mask[:, 0])
+                    if args.w_kinematic > 0:
+                        n_sub = max(8, int(len(g) * args.kinematic_frac))
+                        g_now, g_prev = g[:n_sub], g[:n_sub] - args.kinematic_lag
+                        xf2, xs2 = train_store.fetch_windows(g_prev)
+                        with torch.amp.autocast(device_type=device.type, enabled=(device.type == "cuda")):
+                            _, st_prev, _ = model(xf2, xs2)
+                        ph_now = st[:n_sub] * nrm.y_std[2:6] + nrm.y_mean[2:6]
+                        ph_prev = st_prev.float() * nrm.y_std[2:6] + nrm.y_mean[2:6]
+                        fd_rate = (ph_now[:, 0:2] - ph_prev[:, 0:2]) / (args.kinematic_lag * dt)
+                        e_k = (fd_rate - 0.5 * (ph_now[:, 2:4] + ph_prev[:, 2:4])) / nrm.y_std[4:6]
+                        kin_ok = train_store.physics_valid[g_now] & train_store.physics_valid[g_prev]
+                        l_kin = masked_mean_loss(F.smooth_l1_loss(e_k, torch.zeros_like(e_k), reduction="none"), kin_ok)
+                    loss = sup + w_acc * l_acc + w_tph * l_tph + w_dph * l_dph + args.w_kinematic * ramp * l_kin
                     if not torch.isfinite(loss):
-                        optimizer.zero_grad(set_to_none=True)
-                        nonfinite_batches += 1
+                        opt.zero_grad(set_to_none=True)
+                        skipped += 1
                         continue
-
                     scaler.scale(loss).backward()
-                    scaler.unscale_(optimizer)
-                    grad_norm = torch.nn.utils.clip_grad_norm_(
-                        model.parameters(), max_norm=GRADIENT_CLIP_NORM
-                    )
-                    if not torch.isfinite(grad_norm):
-                        optimizer.zero_grad(set_to_none=True)
+                    scaler.unscale_(opt)
+                    gn = torch.nn.utils.clip_grad_norm_(model.parameters(), GRADIENT_CLIP_NORM)
+                    if not torch.isfinite(gn):
+                        opt.zero_grad(set_to_none=True)
                         scaler.update()
-                        nonfinite_batches += 1
+                        skipped += 1
                         continue
-                    scaler.step(optimizer)
+                    scaler.step(opt)
                     scaler.update()
-                    ema_model.update(model)
+                    ema.update(model)
+                    for k, v in (("state", l_state), ("tau", l_tau), ("damp", l_damp), ("slope", l_slope), ("off", l_off),
+                                 ("acc", l_acc), ("tphys", l_tph), ("dphys", l_dph), ("kin", l_kin)):
+                        acc[k] += float(v.item())
+                    nb += 1
+                if nb == 0:
+                    raise FloatingPointError(f"Epoch {epoch}: every batch had a non-finite loss/gradient; stopping to protect checkpoints.")
+                sched.step()
 
-                    total_loss += float(loss.item())
-                    total_tau_loss += float(loss_tau.item())
-                    total_slope_loss += float(loss_slope.item())
-                    total_sw_loss += float(loss_payload.item())
-                    total_off_loss += float(loss_offset.item())
-                    total_physics_loss += float(loss_physics.item())
-                    physics_valid_samples += n_physics_valid
-                    n_batches += 1
-
-                if n_batches == 0:
-                    raise FloatingPointError(
-                        f"Epoch {epoch}: tất cả batch đều có loss/gradient không hữu hạn; dừng để tránh hỏng checkpoint."
-                    )
-
-                scheduler.step()
-
-                eval_model = ema_model.ema
-                val_steady = evaluate_store(
-                    eval_model,
-                    val_store,
-                    y_mean_t,
-                    y_std_t,
-                    offset_scale,
-                    active_tau,
-                    sample_rate_hz=sample_rate_hz,
-                    horizon_weights=horizon_weights_np,
-                    batch_size=EVAL_BATCH_SIZE,
-                    eval_stride=VAL_EVAL_STRIDE,
-                    mode="steady",
-                )
-                val_cold = evaluate_store(
-                    eval_model,
-                    val_store,
-                    y_mean_t,
-                    y_std_t,
-                    offset_scale,
-                    active_tau,
-                    sample_rate_hz=sample_rate_hz,
-                    horizon_weights=horizon_weights_np,
-                    batch_size=EVAL_BATCH_SIZE,
-                    eval_stride=VAL_EVAL_STRIDE,
-                    mode="cold",
-                )
-                val_rmse = val_steady["weighted_tau_rmse_nm"]
-                steady_score = (
-                    val_rmse / max(tau_sigma, 1e-6)
-                    + BEST_SCORE_ANGLE_WEIGHT * val_steady["swing"]["angle_rmse_rad"] / max(angle_sigma, 1e-6)
-                    + BEST_SCORE_RATE_WEIGHT * val_steady["swing"]["rate_rmse_rads"] / max(rate_sigma, 1e-6)
-                )
-                if val_cold:
-                    cold_score = (
-                        val_cold["weighted_tau_rmse_nm"] / max(tau_sigma, 1e-6)
-                        + BEST_SCORE_ANGLE_WEIGHT * val_cold["swing"]["angle_rmse_rad"] / max(angle_sigma, 1e-6)
-                        + BEST_SCORE_RATE_WEIGHT * val_cold["swing"]["rate_rmse_rads"] / max(rate_sigma, 1e-6)
-                    )
-                    val_score = steady_score + BEST_SCORE_COLD_WEIGHT * cold_score
-                else:
-                    val_score = steady_score
-
-                dt_ep = time.perf_counter() - t0
-                improved = ""
-                is_best = val_score < best_val_score
+                vs, vc = eval_pair(val_store, VAL_EVAL_STRIDE, with_phys=False)
+                score = score_of_v4(vs, a_sig, r_sig, t_sig, d_sig, args.w_tau_score, args.w_damp_score, args.robust_score_mix)
+                if vc:
+                    score += V4_COLD_SCORE_WEIGHT * score_of_v4(vc, a_sig, r_sig, t_sig, d_sig, args.w_tau_score, args.w_damp_score,
+                                                                 args.robust_score_mix)
+                is_best = score < best_score
                 if is_best:
-                    best_val_score = val_score
-                    best_val_rmse = val_rmse
-                    best_epoch = epoch
-                    bad_epochs = 0
-                    improved = " *"
+                    best_score, best_tau, best_epoch, bad = score, vs["weighted_tau_rmse_nm"], epoch, 0
                 else:
-                    bad_epochs += 1
-
-                ckpt_payload = build_checkpoint_payload(
-                    model=model,
-                    ema_model=ema_model,
-                    optimizer=optimizer,
-                    scheduler=scheduler,
-                    scaler=scaler,
-                    epoch=epoch,
-                    total_epochs=args.epochs,
-                    best_val_score=best_val_score,
-                    best_val_rmse=best_val_rmse,
-                    best_epoch=best_epoch,
-                    bad_epochs=bad_epochs,
-                    config_dict=config_dict,
-                    norm_dict=norm_dict,
-                    val_metrics={"steady": val_steady, "cold": val_cold, "score": val_score},
+                    bad += 1
+                payload = build_checkpoint_payload(
+                    model, ema, opt, sched, scaler, epoch, args.epochs, best_score, best_tau, best_epoch, bad,
+                    config, norm_dict, {"steady": vs, "cold": vc, "score": score}, checkpoint_version="4.0",
                 )
-                save_checkpoint_atomic(ckpt_payload, last_ckpt_path)
+                save_checkpoint_atomic(payload, last_path)
                 if is_best:
-                    save_checkpoint_atomic(ckpt_payload, best_ckpt_path)
-
+                    save_checkpoint_atomic(payload, best_path)
+                d = max(nb, 1)
                 print(
-                    f"Epoch {epoch:03d}/{args.epochs:03d} ({dt_ep:4.1f}s) | lr={lr_now:.2e} | "
-                    f"tr={total_loss/n_batches:.4f} (tau={total_tau_loss/n_batches:.4f}, "
-                    f"slp={total_slope_loss/n_batches:.4f}, sw={total_sw_loss/n_batches:.4f}, "
-                    f"off={total_off_loss/n_batches:.4f}, phys={total_physics_loss/n_batches:.4f}, "
-                    f"w_p={epoch_physics_weight:.3f}) | "
-                    f"val_sc={val_score:.4f} | tau={val_rmse:.5f} Nm | "
-                    f"ang={val_steady['swing']['angle_rmse_deg']:.2f} deg | "
-                    f"rate={val_steady['swing']['rate_rmse_rads']:.3f} r/s | "
-                    f"off={val_steady['offset']['offset_rmse_mm']:.1f} mm | "
-                    f"cold_tau={val_cold.get('weighted_tau_rmse_nm', float('nan')):.5f}{improved}"
+                    f"Epoch {epoch:03d}/{args.epochs} ({time.perf_counter() - t0:4.1f}s) lr={lr_now:.2e} | "
+                    f"state={acc['state']/d:.4f} tau={acc['tau']/d:.4f} damp={acc['damp']/d:.4f} slp={acc['slope']/d:.4f} "
+                    f"| phys acc={acc['acc']/d:.4f} tau={acc['tphys']/d:.4f} damp={acc['dphys']/d:.4f} kin={acc['kin']/d:.4f} "
+                    f"| val ang={vs['swing']['angle_rmse_deg']:.2f}deg(w99 {np.degrees(vs['swing']['angle_rmse_w99_rad']):.2f}) rate={vs['swing']['rmse_d_alpha_psi']:.3f}/{vs['swing']['rmse_d_beta_psi']:.3f}r/s "
+                    f"R2={vs['swing']['r2_alpha_psi']:.2f}/{vs['swing']['r2_beta_psi']:.2f} tau@{DEPLOYMENT_HORIZON}={vs['tau_rmse_deploy_nm']:.4f}Nm"
+                    f"(-{vs['tau_reduction_vs_zero_deploy_pct']:.0f}%) a_damp={vs['damp_rmse_deploy_ms2']:.3f}m/s2 | "
+                    f"cold ang={vc['swing']['angle_rmse_deg'] if vc else float('nan'):.2f}deg | score={score:.4f}{' *' if is_best else ''}"
+                    + (f" | skipped={skipped}" if skipped else "")
                 )
-                if nonfinite_batches > 0:
-                    print(f"  [WARN] skipped_nonfinite_batches={nonfinite_batches}")
-                if epoch_physics_weight > 0.0 and physics_valid_samples == 0:
-                    print("[WARN] Epoch không có mẫu physics hợp lệ; kiểm tra physics_state và in3.")
-
-                if bad_epochs >= args.patience:
-                    print(f"[EARLY STOP] Không cải thiện sau {args.patience} epochs (best epoch={best_epoch}).")
+                history.append(history_row(epoch, lr_now, {k: v / d for k, v in acc.items()}, vs, vc, score,
+                                           time.perf_counter() - t0, skipped))
+                save_history(history, args.out_dir)
+                if bad >= args.patience:
+                    print(f"[EARLY STOP] no improvement for {args.patience} epochs (best epoch {best_epoch}).")
                     break
         except KeyboardInterrupt:
-            print(
-                f"\n[INTERRUPTED] Đã dừng thủ công (Ctrl+C). Checkpoint gần nhất được bảo toàn tại: {last_ckpt_path}"
-            )
+            print(f"\n[INTERRUPTED] Ctrl+C. Latest checkpoint kept at: {last_path}")
 
-    eval_ckpt_path = best_ckpt_path if best_ckpt_path.is_file() else last_ckpt_path
-    if not eval_ckpt_path.is_file():
-        print("[WARN] Chưa có checkpoint nào được lưu để đánh giá.")
+    eval_path = best_path if best_path.is_file() else last_path
+    if not eval_path.is_file():
+        print("[WARN] no checkpoint saved; nothing to evaluate.")
         return
+    ck = torch.load(eval_path, map_location=device, weights_only=False)
+    ema.load_state_dict(ck["ema_state_dict"])
+    model.load_state_dict(ck["ema_state_dict"]["module"])
 
-    ckpt = torch.load(eval_ckpt_path, map_location=device, weights_only=False)
-    if "ema_state_dict" in ckpt:
-        model.load_state_dict(ckpt["ema_state_dict"]["module"])
-    else:
-        model.load_state_dict(ckpt["model_state_dict"])
-
-    test_steady = evaluate_store(
-        model,
-        test_store,
-        y_mean_t,
-        y_std_t,
-        offset_scale,
-        active_tau,
-        sample_rate_hz=sample_rate_hz,
-        horizon_weights=horizon_weights_np,
-        batch_size=EVAL_BATCH_SIZE,
-        eval_stride=TEST_EVAL_STRIDE,
-        mode="steady",
+    ts, tc = eval_pair(test_store, TEST_EVAL_STRIDE, with_phys=True)
+    print_eval_report_v4("TEST - STEADY (EMA)", ts, horizons)
+    print_eval_report_v4("TEST - COLD START (EMA)", tc, horizons)
+    strata = evaluate_test_strata(
+        model, test_store, nrm.y_mean, nrm.y_std, offset_scale, active_tau, fs_hz, hw_np,
+        eval_fn=lambda idx, mode: evaluate_store_v4(
+            model, test_store, nrm, active_tau, fs_hz, hw_np, dep_idx, EVAL_BATCH_SIZE, TEST_EVAL_STRIDE, mode, idx, phys_eval),
     )
-    test_cold = evaluate_store(
-        model,
-        test_store,
-        y_mean_t,
-        y_std_t,
-        offset_scale,
-        active_tau,
-        sample_rate_hz=sample_rate_hz,
-        horizon_weights=horizon_weights_np,
-        batch_size=EVAL_BATCH_SIZE,
-        eval_stride=TEST_EVAL_STRIDE,
-        mode="cold",
-    )
-    print_eval_report("TEST SET — STEADY-STATE (EMA)", test_steady, horizons)
-    print_eval_report("TEST SET — COLD-START WARMUP (EMA, t < min_t)", test_cold, horizons)
-    test_strata = evaluate_test_strata(
-        model,
-        test_store,
-        y_mean_t,
-        y_std_t,
-        offset_scale,
-        active_tau,
-        sample_rate_hz=sample_rate_hz,
-        horizon_weights=horizon_weights_np,
-    )
-    for mode_name, groups in test_strata.items():
+    for mode_name, groups in strata.items():
         for group_name, metrics in groups.items():
-            print_eval_report(f"TEST {mode_name.upper()} — {group_name}", metrics, horizons)
+            print_eval_report_v4(f"TEST {mode_name.upper()} - {group_name}", metrics, horizons)
 
-    stream_info = verify_streaming_and_benchmark(
-        model, ds["test"][0][0], fast_len, slow_len, slow_stride, sample_rate_hz, args.out_dir
-    )
+    if not args.no_figures:
+        try:
+            make_report_figures(model, test_store, nrm, history, best_epoch, ts, strata, horizons, dep_idx, fs_hz, args.out_dir,
+                                stores={"train": train_store, "val": val_store, "test": test_store}, large_deg=args.large_swing_deg)
+        except Exception as exc:  # figures must never block the summary / export
+            print(f"[ERROR] figure generation failed: {type(exc).__name__}: {exc}")
+    ep_summary: Dict[str, Any] = {}
+    try:
+        ep_summary = analyze_test_episodes(model, test_store, nrm, ds, dep_idx, fs_hz, args.out_dir, large_deg=45.0)
+    except Exception as exc:  # diagnostics must never block the summary / export
+        print(f"[ERROR] per-episode analysis failed: {type(exc).__name__}: {exc}")
 
-    summary_payload = _sanitize_for_json(
-        {
-            "model_version": "v3",
-            "best_epoch": best_epoch,
-            "best_val_score": float(ckpt.get("best_val_score", float("nan"))),
-            "best_val_weighted_tau_rmse_nm": float(ckpt.get("best_val_rmse", float("nan"))),
-            "physics_sanity": physics_sanity,
-            "deployment_safety": config_dict["deployment_safety"],
-            "test_steady": test_steady,
-            "test_cold": test_cold,
-            "test_strata": test_strata,
-            "streaming_verification": stream_info,
-        }
-    )
-    summary_path = args.out_dir / "eval_summary_v3.json"
-    summary_path.write_text(
-        json.dumps(summary_payload, indent=2, allow_nan=False),
-        encoding="utf-8",
-    )
-    print(f"[DONE] Best checkpoint: {best_ckpt_path} | Last checkpoint: {last_ckpt_path} | Summary: {summary_path}")
+    stream_info: Dict[str, Any] = {"skipped": True}
+    if not args.skip_export:
+        try:
+            stream_info = verify_streaming_and_benchmark(
+                model, ds["test"][0][0], fast_len, slow_len, slow_stride, fs_hz, args.out_dir, tag="v4")
+        except Exception as exc:  # keep the evaluation summary even if export tooling fails
+            stream_info = {"error": f"{type(exc).__name__}: {exc}"}
+            print(f"[ERROR] streaming/ONNX verification failed: {stream_info['error']}")
+
+    summary = _sanitize_for_json({
+        "model_version": "v4", "best_epoch": best_epoch, "best_val_score": float(ck.get("best_val_score", float("nan"))),
+        "physics_sanity": sanity, "compensation_spec": config["compensation_spec"], "damp_cfg": damp_cfg,
+        "deployment_safety": config["deployment_safety"], "test_steady": ts, "test_cold": tc, "test_strata": strata,
+        "streaming_verification": stream_info, "episode_summary": ep_summary,
+    })
+    out_json = args.out_dir / "eval_summary_v4.json"
+    out_json.write_text(json.dumps(summary, indent=2, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    print(f"[DONE] best={best_path} last={last_path} summary={out_json}")
 
 
 if __name__ == "__main__":
