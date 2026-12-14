@@ -1,0 +1,428 @@
+{
+  "models": {
+    "V2": {
+      "n_rows": 621502,
+      "n_episodes": 104,
+      "angle_rmse_deg": 2.661980390548706,
+      "angle_rmse_deg_w99": 2.1588456386094332,
+      "angle_mae_deg": 1.253036618232727,
+      "angle_episode_median_deg": 1.0383530562847785,
+      "angle_episode_p90_deg": 3.255320847739,
+      "angle_episode_max_deg": 12.582954613616893,
+      "angle_top5_episode_share_of_sq_err": 0.6402811772598946,
+      "rate_rmse_rads": 0.054282356053590775,
+      "tau_rmse_deploy_nm": 0.015292113646864891,
+      "tau_zero_rmse_nm": 0.12333939969539642,
+      "tau_reduction_vs_zero_pct": 87.60159877165702,
+      "zero_angle_rmse_deg": 5.006461640388116,
+      "rod_prior_angle_rmse_deg": 4.140867071117345,
+      "by_speed": [
+        {
+          "lo": 0.0,
+          "hi": 0.5,
+          "n": 332160,
+          "angle_rmse_deg": 1.4236466376701997,
+          "rod_prior_deg": 2.4753615139462903,
+          "zero_deg": 4.691967714488994,
+          "tau_rmse_nm": 0.014482998289167881,
+          "tau_reduction_pct": 88.1359304152032
+        },
+        {
+          "lo": 0.5,
+          "hi": 1.0,
+          "n": 226813,
+          "angle_rmse_deg": 2.8889429151254906,
+          "rod_prior_deg": 4.359922763743879,
+          "zero_deg": 5.010867539289597,
+          "tau_rmse_nm": 0.015257456339895725,
+          "tau_reduction_pct": 87.66099425523318
+        },
+        {
+          "lo": 1.0,
+          "hi": 1.5,
+          "n": 57125,
+          "angle_rmse_deg": 5.4249114723416545,
+          "rod_prior_deg": 8.251401272130664,
+          "zero_deg": 6.260764836645251,
+          "tau_rmse_nm": 0.018817367032170296,
+          "tau_reduction_pct": 85.19449189503526
+        },
+        {
+          "lo": 1.5,
+          "hi": 2.0,
+          "n": 5008,
+          "angle_rmse_deg": 5.500904157047216,
+          "rod_prior_deg": 8.971611422936306,
+          "zero_deg": 7.887538312023867,
+          "tau_rmse_nm": 0.021830858662724495,
+          "tau_reduction_pct": 85.26504938775359
+        },
+        {
+          "lo": 2.0,
+          "hi": 3.0,
+          "n": 396,
+          "angle_rmse_deg": 3.6053115114098224,
+          "rod_prior_deg": 6.652192305808103,
+          "zero_deg": 7.0487172305259005,
+          "tau_rmse_nm": 0.025145985186100006,
+          "tau_reduction_pct": 75.32679214165117
+        },
+        {
+          "lo": 3.0,
+          "hi": 5.0,
+          "n": 0
+        }
+      ],
+      "by_swing_amplitude": [
+        {
+          "lo_deg": 0.0,
+          "hi_deg": 5.0,
+          "n": 478610,
+          "fraction": 0.7700860174223092,
+          "angle_rmse_deg": 2.5461944176207307
+        },
+        {
+          "lo_deg": 5.0,
+          "hi_deg": 20.0,
+          "n": 130659,
+          "fraction": 0.21023102097821086,
+          "angle_rmse_deg": 2.8976482046660834
+        },
+        {
+          "lo_deg": 20.0,
+          "hi_deg": 1000000000.0,
+          "n": 12233,
+          "fraction": 0.019682961599479968,
+          "angle_rmse_deg": 4.084746821801936
+        }
+      ],
+      "speed_bias": {
+        "beta_vs_vx": {
+          "slope_deg_per_mps": -3.3588041592162883,
+          "intercept_deg": -0.05113771378141078,
+          "r2": 0.3282053035850152
+        },
+        "alpha_vs_vy": {
+          "slope_deg_per_mps": 3.7884185539901747,
+          "intercept_deg": -0.04036492429238973,
+          "r2": 0.3453932100816933
+        }
+      }
+    },
+    "V3": {
+      "n_rows": 621502,
+      "n_episodes": 104,
+      "angle_rmse_deg": 1.1549516916275024,
+      "angle_rmse_deg_w99": 0.6392821208162158,
+      "angle_mae_deg": 0.43477103114128113,
+      "angle_episode_median_deg": 0.4159068205042856,
+      "angle_episode_p90_deg": 1.1226757072931535,
+      "angle_episode_max_deg": 8.216868246963733,
+      "angle_top5_episode_share_of_sq_err": 0.7559503137219138,
+      "rate_rmse_rads": 0.03693161904811859,
+      "tau_rmse_deploy_nm": 0.013038428500294685,
+      "tau_zero_rmse_nm": 0.12333939969539642,
+      "tau_reduction_vs_zero_pct": 89.42882117758407,
+      "zero_angle_rmse_deg": 5.006461640388116,
+      "rod_prior_angle_rmse_deg": 1.905652873954588,
+      "by_speed": [
+        {
+          "lo": 0.0,
+          "hi": 0.5,
+          "n": 332160,
+          "angle_rmse_deg": 1.3986083381116965,
+          "rod_prior_deg": 2.1413424250876294,
+          "zero_deg": 4.691967714488994,
+          "tau_rmse_nm": 0.012686993926763535,
+          "tau_reduction_pct": 89.60716726165788
+        },
+        {
+          "lo": 0.5,
+          "hi": 1.0,
+          "n": 226813,
+          "angle_rmse_deg": 0.7611372312817389,
+          "rod_prior_deg": 1.4362038337375622,
+          "zero_deg": 5.010867539289597,
+          "tau_rmse_nm": 0.012839145958423615,
+          "tau_reduction_pct": 89.61672953802656
+        },
+        {
+          "lo": 1.0,
+          "hi": 1.5,
+          "n": 57125,
+          "angle_rmse_deg": 0.8397121010195359,
+          "rod_prior_deg": 1.94480202417322,
+          "zero_deg": 6.260764836645251,
+          "tau_rmse_nm": 0.015148702077567577,
+          "tau_reduction_pct": 88.08099820736423
+        },
+        {
+          "lo": 1.5,
+          "hi": 2.0,
+          "n": 5008,
+          "angle_rmse_deg": 1.211710243314641,
+          "rod_prior_deg": 3.138804895342897,
+          "zero_deg": 7.887538312023867,
+          "tau_rmse_nm": 0.017993373796343803,
+          "tau_reduction_pct": 87.85519716228485
+        },
+        {
+          "lo": 2.0,
+          "hi": 3.0,
+          "n": 396,
+          "angle_rmse_deg": 0.8066826402146765,
+          "rod_prior_deg": 1.310371472101829,
+          "zero_deg": 7.0487172305259005,
+          "tau_rmse_nm": 0.013483983464539051,
+          "tau_reduction_pct": 86.76953301622822
+        },
+        {
+          "lo": 3.0,
+          "hi": 5.0,
+          "n": 0
+        }
+      ],
+      "by_swing_amplitude": [
+        {
+          "lo_deg": 0.0,
+          "hi_deg": 5.0,
+          "n": 478610,
+          "fraction": 0.7700860174223092,
+          "angle_rmse_deg": 0.4903449901264747
+        },
+        {
+          "lo_deg": 5.0,
+          "hi_deg": 20.0,
+          "n": 130659,
+          "fraction": 0.21023102097821086,
+          "angle_rmse_deg": 1.1313191302270025
+        },
+        {
+          "lo_deg": 20.0,
+          "hi_deg": 1000000000.0,
+          "n": 12233,
+          "fraction": 0.019682961599479968,
+          "angle_rmse_deg": 6.685258959127427
+        }
+      ],
+      "speed_bias": {
+        "beta_vs_vx": {
+          "slope_deg_per_mps": 0.04056475155848565,
+          "intercept_deg": -0.0360605283016839,
+          "r2": 0.0002044872086454097
+        },
+        "alpha_vs_vy": {
+          "slope_deg_per_mps": -0.09650730394761375,
+          "intercept_deg": -0.005369971624921752,
+          "r2": 0.0015223555154315616
+        }
+      }
+    },
+    "GRU": {
+      "n_rows": 621502,
+      "n_episodes": 104,
+      "angle_rmse_deg": 1.0739129781723022,
+      "angle_rmse_deg_w99": 0.5483759848621955,
+      "angle_mae_deg": 0.3973473906517029,
+      "angle_episode_median_deg": 0.4163125596655971,
+      "angle_episode_p90_deg": 0.8316765434151058,
+      "angle_episode_max_deg": 8.117213244050863,
+      "angle_top5_episode_share_of_sq_err": 0.7899269551148963,
+      "rate_rmse_rads": 0.033994629979133606,
+      "tau_rmse_deploy_nm": 0.01371850073337555,
+      "tau_zero_rmse_nm": 0.12333939969539642,
+      "tau_reduction_vs_zero_pct": 88.87743837958084,
+      "zero_angle_rmse_deg": 5.006461640388116,
+      "rod_prior_angle_rmse_deg": 1.905652873954588,
+      "by_speed": [
+        {
+          "lo": 0.0,
+          "hi": 0.5,
+          "n": 332160,
+          "angle_rmse_deg": 1.3302103968763657,
+          "rod_prior_deg": 2.1413424250876294,
+          "zero_deg": 4.691967714488994,
+          "tau_rmse_nm": 0.013206894509494305,
+          "tau_reduction_pct": 89.18127915703056
+        },
+        {
+          "lo": 0.5,
+          "hi": 1.0,
+          "n": 226813,
+          "angle_rmse_deg": 0.64682745213667,
+          "rod_prior_deg": 1.4362038337375622,
+          "zero_deg": 5.010867539289597,
+          "tau_rmse_nm": 0.013553631491959095,
+          "tau_reduction_pct": 89.0389110008832
+        },
+        {
+          "lo": 1.0,
+          "hi": 1.5,
+          "n": 57125,
+          "angle_rmse_deg": 0.711584422296708,
+          "rod_prior_deg": 1.94480202417322,
+          "zero_deg": 6.260764836645251,
+          "tau_rmse_nm": 0.016502635553479195,
+          "tau_reduction_pct": 87.01572308056662
+        },
+        {
+          "lo": 1.5,
+          "hi": 2.0,
+          "n": 5008,
+          "angle_rmse_deg": 0.9921388714057717,
+          "rod_prior_deg": 3.138804895342897,
+          "zero_deg": 7.887538312023867,
+          "tau_rmse_nm": 0.018813863396644592,
+          "tau_reduction_pct": 87.3013997178015
+        },
+        {
+          "lo": 2.0,
+          "hi": 3.0,
+          "n": 396,
+          "angle_rmse_deg": 0.8370149767101742,
+          "rod_prior_deg": 1.310371472101829,
+          "zero_deg": 7.0487172305259005,
+          "tau_rmse_nm": 0.009168471209704876,
+          "tau_reduction_pct": 91.00390801051688
+        },
+        {
+          "lo": 3.0,
+          "hi": 5.0,
+          "n": 0
+        }
+      ],
+      "by_swing_amplitude": [
+        {
+          "lo_deg": 0.0,
+          "hi_deg": 5.0,
+          "n": 478610,
+          "fraction": 0.7700860174223092,
+          "angle_rmse_deg": 0.3854222387785305
+        },
+        {
+          "lo_deg": 5.0,
+          "hi_deg": 20.0,
+          "n": 130659,
+          "fraction": 0.21023102097821086,
+          "angle_rmse_deg": 0.9925778177816508
+        },
+        {
+          "lo_deg": 20.0,
+          "hi_deg": 1000000000.0,
+          "n": 12233,
+          "fraction": 0.019682961599479968,
+          "angle_rmse_deg": 6.500646629824799
+        }
+      ],
+      "speed_bias": {
+        "beta_vs_vx": {
+          "slope_deg_per_mps": 0.04438966827349319,
+          "intercept_deg": -0.018392708807325214,
+          "r2": 0.0002798875134144563
+        },
+        "alpha_vs_vy": {
+          "slope_deg_per_mps": -0.09067860147556793,
+          "intercept_deg": 0.0047588280645723185,
+          "r2": 0.0015798305842440463
+        }
+      }
+    }
+  },
+  "bootstrap": {
+    "GRU_vs_V3": {
+      "angle_deg": {
+        "diff_mean": -0.0901296377795568,
+        "diff_ci95": [
+          -0.17982177197287402,
+          -0.035237422954933595
+        ],
+        "ratio_mean": 0.9068828891727159,
+        "ratio_ci95": [
+          0.777267023306502,
+          0.9733342935478008
+        ],
+        "p_new_better": 1.0
+      },
+      "tau_nm": {
+        "diff_mean": 0.0006570228475305081,
+        "diff_ci95": [
+          -9.300989744610672e-05,
+          0.0012687247784186112
+        ],
+        "ratio_mean": 1.0512217319406987,
+        "ratio_ci95": [
+          0.9895902643985068,
+          1.109013649409165
+        ],
+        "p_new_better": 0.039
+      }
+    },
+    "GRU_vs_V2": {
+      "angle_deg": {
+        "diff_mean": -1.5991500586415628,
+        "diff_ci95": [
+          -2.6876975193594266,
+          -0.5507527766434303
+        ],
+        "ratio_mean": 0.401155293583633,
+        "ratio_ci95": [
+          0.18625765214881865,
+          0.7262509894695092
+        ],
+        "p_new_better": 0.999
+      },
+      "tau_nm": {
+        "diff_mean": -0.0017524403487810597,
+        "diff_ci95": [
+          -0.0035975344051009453,
+          0.00045601878030858276
+        ],
+        "ratio_mean": 0.8751785360789935,
+        "ratio_ci95": [
+          0.7154716465438083,
+          1.024466836275344
+        ],
+        "p_new_better": 0.936
+      }
+    },
+    "V3_vs_V2": {
+      "angle_deg": {
+        "diff_mean": -1.5090204208620057,
+        "diff_ci95": [
+          -2.527416328202708,
+          -0.49526549207479836
+        ],
+        "ratio_mean": 0.435323815352435,
+        "ratio_ci95": [
+          0.23233639062779188,
+          0.7506405833804207
+        ],
+        "p_new_better": 0.9985
+      },
+      "tau_nm": {
+        "diff_mean": -0.0024094631963115674,
+        "diff_ci95": [
+          -0.004089708823281509,
+          -0.00045637895502023684
+        ],
+        "ratio_mean": 0.8326222404159411,
+        "ratio_ci95": [
+          0.6929636983474574,
+          0.9751184044497346
+        ],
+        "p_new_better": 0.995
+      }
+    }
+  },
+  "notes": {
+    "V2": "inputs re-normalised with the checkpoint's own x_mean/x_std",
+    "V3": "inputs as stored in the dataset",
+    "GRU": "inputs as stored in the dataset"
+  },
+  "labels": {
+    "V2": "V2 (v2c, old data)",
+    "V3": "V3 = TCN A1, 100 ep",
+    "GRU": "GRU v1 (windowed, MAC-matched), 100 ep"
+  },
+  "bootstrap_resamples": 2000
+}
