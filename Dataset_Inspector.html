@@ -1,0 +1,1718 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dataset Inspector – đánh giá bộ dữ liệu UAV + tải treo</title>
+<style>
+[hidden] { display: none !important; }
+:root { --surface:#fff; --page:#f9f9f9; --ink:#191919; --ink2:#666; --grid:#e7e7e7; --axis:#c2c2c2; --hair:rgba(11,11,11,.10); --good:#006c10; --warn:#b57a00; --bad:#dc3c3d; --s1:#257de0; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 120px; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+header.top { background: var(--surface); border-bottom: 1px solid var(--hair); padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+header.top h1 { font-size: 18px; margin: 0; font-weight: 650; }
+header.top .sub { color: var(--ink2); font-size: 12px; }
+.grow { flex: 1 1 auto; }
+.btn, .tbtn, .fchip, select.sel, .search, input.num, input.dt-in, input.txt { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; }
+.btn { padding: 7px 12px; cursor: pointer; } .btn:hover:not(:disabled), .tbtn:hover { background: var(--grid); } .btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.primary { background: var(--s1); border-color: var(--s1); color: #fff; font-weight: 600; } .btn.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--s1); }
+.btn.danger { border-color: var(--bad); color: var(--bad); } .btn.danger:not(:disabled):hover { background: var(--bad); color: #fff; }
+.btn:focus-visible, .tbtn:focus-visible, .fchip:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+.tbtn { padding: 2px 9px; font-size: 12px; cursor: pointer; }
+.num { width: 78px; padding: 3px 6px; } input.txt { width: 170px; padding: 3px 6px; } .search { padding: 6px 10px; min-width: 260px; } .sel { padding: 4px 8px; } .dt-in { padding: 3px 6px; }
+#loadbar { background: var(--surface); border-bottom: 1px solid var(--hair); padding: 8px 20px; display: flex; gap: 12px; align-items: center; }
+#loadbar progress { flex: 1; height: 8px; accent-color: var(--s1); }
+#nofs, .note { color: var(--ink2); font-size: 12px; }
+nav#nav { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--hair); padding: 6px 20px; display: flex; gap: 16px; overflow-x: auto; }
+nav#nav a { color: var(--ink); text-decoration: none; padding: 4px 2px; font-weight: 550; white-space: nowrap; } nav#nav a:hover { color: var(--s1); }
+#filters { position: sticky; top: 38px; z-index: 4; background: var(--surface); border-bottom: 1px solid var(--hair); padding: 8px 20px; display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; }
+.fg { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .fl { color: var(--ink2); font-size: 12px; }
+.fchip { padding: 3px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; opacity: .55; } .fchip.on { opacity: 1; border-color: var(--ink2); }
+.fchip .sw { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+main { padding: 8px 20px 60px; max-width: 1500px; margin: 0 auto; }
+#empty { max-width: 760px; margin: 60px auto; padding: 0 20px; } #empty li { margin: 6px 0; }
+.sec h2 { font-size: 20px; margin: 34px 0 10px; font-weight: 650; } h3 { font-size: 15px; margin: 18px 0 6px; font-weight: 650; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); gap: 16px; align-items: start; }
+.card { background: var(--surface); border: 1px solid var(--hair); border-radius: 12px; padding: 6px 6px 8px; position: relative; break-inside: avoid; }
+.card.wide { grid-column: 1 / -1; }
+.cbody { width: 100%; overflow: hidden; } .cbody svg { display: block; max-width: 100%; }
+.ctools { display: flex; gap: 4px; align-items: center; justify-content: flex-end; padding: 4px 8px 0; min-height: 30px; }
+.ctable { max-height: 260px; overflow: auto; margin: 6px 8px 0; border-top: 1px solid var(--hair); }
+table.dt, table.ft, table.rt, table.vt { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+table.dt th, table.dt td, table.ft th, table.ft td, table.rt th, table.rt td { padding: 4px 8px; border-bottom: 1px solid var(--grid); text-align: left; white-space: nowrap; }
+table.dt th, table.ft th, table.rt th { position: sticky; top: 0; background: var(--surface); font-weight: 600; color: var(--ink2); }
+table.ft td.n { text-align: right; font-variant-numeric: tabular-nums; } th.sortable { cursor: pointer; user-select: none; }
+tr.flagged td { background: color-mix(in srgb, var(--bad) 8%, transparent); }
+.tscroll { max-height: 520px; overflow: auto; border: 1px solid var(--hair); border-radius: 10px; background: var(--surface); margin: 8px 0; }
+.fn a { color: var(--ink); } .fn a:hover { color: var(--s1); }
+.chip { display: inline-block; background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--ink); border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); border-radius: 999px; padding: 0 8px; margin: 1px 3px 1px 0; font-size: 11.5px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+.tile { background: var(--surface); border: 1px solid var(--hair); border-radius: 12px; padding: 12px 16px; } .tl { color: var(--ink2); font-size: 12.5px; } .tv { font-size: 30px; font-weight: 650; margin: 2px 0; } .ts { color: var(--ink2); font-size: 12px; }
+.verdicts { background: var(--surface); border: 1px solid var(--hair); border-radius: 12px; padding: 4px 16px 12px; margin-top: 14px; } .verdicts h3 { margin-top: 12px; }
+table.vt td { padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; } .vs { white-space: nowrap; font-weight: 600; width: 150px; } .vl { width: 260px; font-weight: 550; } .vx { color: var(--ink2); }
+.vs.good { color: var(--good); } .vs.warn { color: var(--warn); } .vs.bad { color: var(--bad); } .vs.ink2 { color: var(--ink2); }
+.ico { display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 50%; border: 2px solid currentColor; font-size: 11px; font-weight: 800; }
+#rules, .actions, .ftools { background: var(--surface); border: 1px solid var(--hair); border-radius: 12px; padding: 4px 16px 14px; margin-bottom: 16px; } .ftools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 16px; margin-bottom: 4px; }
+table.rt td.cnt { text-align: right; font-weight: 600; } .exps { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; } .exp { display: inline-flex; align-items: center; gap: 4px; }
+.muted { color: var(--ink2); font-size: 12.5px; } .err { color: var(--bad); }
+.mpanel { background: var(--surface); border: 1px solid var(--hair); border-radius: 12px; padding: 4px 16px 14px; margin-bottom: 16px; }
+.mpanel table { border-collapse: collapse; font-size: 12.5px; margin: 6px 0; } .mpanel th, .mpanel td { padding: 4px 10px 4px 0; border-bottom: 1px solid var(--grid); text-align: left; vertical-align: middle; }
+.mpanel th { color: var(--ink2); font-weight: 600; } .mpanel td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.mrow { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; margin: 8px 0; } .mrow label { display: inline-flex; align-items: center; gap: 6px; }
+.bar2 { position: relative; height: 10px; background: var(--grid); border-radius: 5px; width: 150px; } .bar2 > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--s1); } .bar2 > b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+.warn { color: var(--warn); }
+.arow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.tip { position: fixed; z-index: 50; display: none; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--axis); border-radius: 8px; padding: 6px 10px; box-shadow: 0 4px 14px rgba(0,0,0,.18); font-size: 12.5px; max-width: 340px; }
+.tip-t { color: var(--ink2); margin-bottom: 3px; word-break: break-all; } .tip-r { display: flex; align-items: center; gap: 4px; } .tip-r b { font-weight: 650; } .tip-k { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
+dialog { border: 1px solid var(--axis); border-radius: 14px; background: var(--surface); color: var(--ink); padding: 18px 22px; max-width: min(960px, 94vw); width: 94vw; }
+dialog#confirm { width: min(560px, 94vw); } dialog::backdrop { background: rgba(0,0,0,.45); }
+.phead { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .phead h3 { margin: 0; word-break: break-all; font-size: 14px; }
+.kv { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; } .flist { padding-left: 18px; font-size: 12.5px; word-break: break-all; }
+@media print { header.top .grow, header.top button, #loadbar, nav#nav, #filters, .ctools, .ftools, .actions, #rules .exps, #files, #sec-files { display: none !important; } body { background: #fff; } .card, .tile, .verdicts { break-inside: avoid; } .grid { grid-template-columns: repeat(2, 1fr); } }
+
+</style>
+</head>
+<body>
+<header class="top">
+  <div><h1>Dataset Inspector</h1><div class="sub">Đánh giá độ lệch, chất lượng và bất thường của bộ dữ liệu thu thập (UAV PX4 X500 + tải treo thanh cứng)</div></div>
+  <div class="grow"></div>
+  <button class="btn primary" id="btnOpen" title="Mở thư mục dataset với quyền đọc/ghi (Chrome/Edge)">Mở thư mục dataset</button>
+  <button class="btn" id="btnRecent">Thư mục gần đây</button>
+  <button class="btn" id="btnFallback" title="Chỉ đọc, dùng khi trình duyệt không có File System Access API">Nạp thư mục (chỉ đọc)</button>
+  <input type="file" id="fallback" webkitdirectory multiple hidden>
+  <label class="muted">Luồng xử lý <input type="number" id="workers" class="num" min="1" max="8" style="width:56px"></label>
+  <button class="btn" id="btnTheme" title="Đổi giao diện sáng/tối">Sáng/Tối</button>
+  <button class="btn" id="btnPrint" title="In hoặc lưu PDF (bỏ các nút và bảng file)">In / PDF</button>
+</header>
+<div id="loadbar" hidden><span id="loadtxt"></span><progress id="loadprog" max="1" value="0"></progress><button class="btn" id="btnCancel">Huỷ</button></div>
+<nav id="nav" hidden></nav>
+<div id="filters" hidden></div>
+<div id="empty">
+  <h2>Bắt đầu</h2>
+  <ol>
+    <li>Bấm <b>Mở thư mục dataset</b> và chọn thư mục chứa các thư mục <code>ob_type_01 … ob_type_06</code> (ví dụ <code>Dataset_Simulink_Auto_V2</code>). Có thể mở nhiều thư mục để so sánh V1 và V2.</li>
+    <li>Công cụ đọc từng file CSV trong nền (Web Worker), tính các chỉ số và lưu vào bộ nhớ đệm của trình duyệt; lần mở sau chỉ đọc lại file mới.</li>
+    <li>Xem phân bố khối lượng, chiều dài dây, lệch tâm, vận tốc, lắc…; chỉnh ngưỡng bất thường (kể cả file có góc lắc α = β = 0); chọn file gắn cờ rồi chuyển vào <code>_quarantine</code> hoặc xoá.</li>
+    <li>Mở nhiều thư mục rồi dùng mục <b>7. Gộp nhiều dataset</b> để chọn file sao cho phân bố đều theo các trục bạn đặt, rồi xuất script PowerShell (hard link) hoặc manifest.</li>
+  </ol>
+  <p class="note">Mọi xử lý chạy cục bộ trong trình duyệt, không gửi dữ liệu đi đâu. Nên mở khi <b>không đang thu thập</b>: việc phân tích dùng CPU và làm lệch hệ số thời gian k của đợt thu.</p>
+  <p class="note" id="nofs" hidden>Trình duyệt này không hỗ trợ File System Access API: dùng "Nạp thư mục (chỉ đọc)" hoặc mở bằng Chrome/Edge để có quyền xoá file.</p>
+</div>
+<main id="main" hidden></main>
+<dialog id="preview"></dialog>
+<dialog id="confirm"></dialog>
+<script type="text/plain" id="core-src">
+// ===== CORE (runs in Web Workers and in the page). Function body: receives CFG, returns the API. =====
+const R2D = 180 / Math.PI;
+const NEEDED = ['time', 'pos_x', 'pos_y', 'pos_z', 'vel_x', 'vel_y', 'vel_z', 'acc_x', 'acc_y', 'acc_z', 'att_roll', 'att_pitch',
+  'rate_p', 'rate_q', 'rate_r', 'sp_roll', 'sp_pitch', 'tau_x', 'tau_y', 'u1N', 'mp_hat', 'true_mp', 'true_l', 'true_lx', 'true_ly',
+  'val_alpha', 'val_beta', 'val_d_alpha', 'val_d_beta'];
+const POW10 = []; for (let i = 0; i <= 22; i++) POW10.push(Math.pow(10, i));
+
+// ---------- CSV (numeric, byte level) ----------
+function parseCsv(buf) {
+  const u8 = new Uint8Array(buf), len = u8.length;
+  let p = 0;
+  while (p < len && u8[p] !== 10) p++;
+  const header = new TextDecoder().decode(u8.subarray(0, p)).replace(/\r$/, '');
+  const names = header.split(',').map(function (s) { return s.trim(); });
+  const nc = names.length;
+  let nl = 0;
+  for (let i = p; i < len; i++) if (u8[i] === 10) nl++;
+  if (len > 0 && u8[len - 1] !== 10) nl++;
+  const cols = names.map(function () { return new Float64Array(nl); });
+  let row = 0, c = 0, i = p + 1;
+  while (i < len) {
+    if (c === 0 && (u8[i] === 10 || u8[i] === 13)) { i++; continue; }   // blank line
+    let ch = u8[i], neg = false, val;
+    while (ch === 32) { i++; ch = u8[i]; }
+    if (ch === 45) { neg = true; i++; ch = u8[i]; } else if (ch === 43) { i++; ch = u8[i]; }
+    if (ch === 110 || ch === 78 || ch === 105 || ch === 73) {          // nan / inf
+      val = (ch === 105 || ch === 73) ? (neg ? -Infinity : Infinity) : NaN;
+    } else {
+      let mant = 0, digits = 0, dexp = 0, dot = false, any = false;
+      for (; i < len; i++) {
+        ch = u8[i];
+        if (ch >= 48 && ch <= 57) {
+          any = true;
+          if (digits < 18) { mant = mant * 10 + (ch - 48); if (mant > 0 || digits > 0) digits++; if (dot) dexp--; }
+          else if (!dot) dexp++;
+        } else if (ch === 46) dot = true; else break;
+      }
+      if (i < len && (ch === 101 || ch === 69)) {
+        i++; let es = 1; ch = u8[i];
+        if (ch === 45) { es = -1; i++; } else if (ch === 43) i++;
+        let ev = 0; for (; i < len; i++) { ch = u8[i]; if (ch >= 48 && ch <= 57) ev = ev * 10 + (ch - 48); else break; }
+        dexp += es * ev;
+      }
+      if (!any) val = NaN;
+      else if (dexp === 0) val = mant;
+      else if (dexp < 0) val = dexp >= -22 ? mant / POW10[-dexp] : mant * Math.pow(10, dexp);
+      else val = dexp <= 22 ? mant * POW10[dexp] : mant * Math.pow(10, dexp);
+      if (neg) val = -val;
+    }
+    while (i < len && u8[i] !== 44 && u8[i] !== 10) i++;
+    if (c < nc) cols[c][row] = val;
+    c++;
+    if (i < len && u8[i] === 44) { i++; }
+    else { for (let k = c; k < nc; k++) cols[k][row] = NaN; row++; c = 0; i++; }
+  }
+  if (c > 0) { for (let k = c; k < nc; k++) cols[k][row] = NaN; row++; }
+  const out = {};
+  for (let k = 0; k < nc; k++) out[names[k]] = cols[k].subarray(0, row);
+  return { names: names, cols: out, n: row };
+}
+
+// ---------- numerics ----------
+function sortedCopy(a) { const s = Float64Array.from(a); s.sort(); return s; }
+function quantileSorted(s, pct) {
+  const m = s.length; if (!m) return NaN;
+  const x = (m - 1) * pct / 100, lo = Math.floor(x), hi = Math.ceil(x);
+  return s[lo] + (s[hi] - s[lo]) * (x - lo);
+}
+function medianOf(a) { return quantileSorted(sortedCopy(a), 50); }
+function maxAbs(a) { let m = 0; for (let i = 0; i < a.length; i++) { const v = Math.abs(a[i]); if (v > m) m = v; } return m; }
+function maxOf(a) { let m = -Infinity; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return m; }
+function meanOf(a) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i]; return s / a.length; }
+function rmsOf(a) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s / a.length); }
+function clean(a) { const o = Float64Array.from(a); for (let i = 0; i < o.length; i++) if (!isFinite(o[i])) o[i] = 0; return o; }
+
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang), half = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < half; k++) {
+        const a = i + k, b = a + half;
+        const xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+        const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+      }
+    }
+  }
+}
+// Hann-windowed one-sided power |X_k|^2 of the mean-removed signal, zero padded to a power of two.
+function spectrum(x) {
+  const n = x.length; let nfft = 1; while (nfft < n) nfft <<= 1;
+  const xc = clean(x), mu = meanOf(xc), re = new Float64Array(nfft), im = new Float64Array(nfft);
+  let sw2 = 0;
+  for (let i = 0; i < n; i++) { const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)); re[i] = (xc[i] - mu) * w; sw2 += w * w; }
+  fft(re, im);
+  const P = new Float64Array(nfft / 2 + 1);
+  for (let k = 0; k < P.length; k++) P[k] = re[k] * re[k] + im[k] * im[k];
+  return { nfft: nfft, P: P, sw2: sw2 };
+}
+function bandMs(S, fs, lo, hi) {
+  let acc = 0;
+  for (let k = 0; k < S.P.length; k++) { const f = k * fs / S.nfft; if (f >= lo && f < hi) acc += S.P[k]; }
+  return 2 * acc / (S.nfft * S.sw2);
+}
+function domFreq(S, fs, lo, hi) {
+  let best = -1, bf = 0;
+  for (let k = 0; k < S.P.length; k++) { const f = k * fs / S.nfft; if (f >= lo && f < hi && S.P[k] > best) { best = S.P[k]; bf = f; } }
+  return { f: bf, p: best };
+}
+
+// ---------- file name ----------
+const NAME_RE = /^traj_ob(\d+)_(\d{8})_(\d{6})_mp([\d.]+)_L([\d.]+)_N(\d+)\.csv$/;
+function parseName(name) {
+  const m = NAME_RE.exec(name);
+  if (!m) return { ob_type: -1, ts: '', ts_ms: NaN, mp_name: NaN, L_name: NaN };
+  const d = m[2], t = m[3];
+  const ms = new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +t.slice(0, 2), +t.slice(2, 4), +t.slice(4, 6)).getTime();
+  return { ob_type: +m[1], ts: d + '_' + t, ts_ms: ms, mp_name: +m[4], L_name: +m[5] };
+}
+
+// ---------- histograms with fixed bins ----------
+function makeHists() {
+  const H = {};
+  for (const k of Object.keys(CFG.HIST)) H[k] = new Uint32Array(CFG.HIST[k].bins);
+  H.heat = new Uint32Array(CFG.HEAT.xbins * CFG.HEAT.ybins);
+  return H;
+}
+function binOf(v, max, nb) { if (!(v >= 0)) return -1; const b = Math.floor(v / max * nb); return b >= nb ? nb - 1 : b; }
+function addHist(H, speed, swing, acch, tilt, tau, i0, i1) {
+  const C = CFG.HIST, HT = CFG.HEAT;
+  for (let i = i0; i <= i1; i++) {
+    let b = binOf(speed[i], C.speed.max, C.speed.bins); if (b >= 0) H.speed[b]++;
+    const bs = binOf(swing[i], C.swing.max, C.swing.bins); if (bs >= 0) H.swing[bs]++;
+    b = binOf(acch[i], C.acc.max, C.acc.bins); if (b >= 0) H.acc[b]++;
+    b = binOf(tilt[i], C.tilt.max, C.tilt.bins); if (b >= 0) H.tilt[b]++;
+    b = binOf(tau[i], C.tau.max, C.tau.bins); if (b >= 0) H.tau[b]++;
+    const bx = binOf(speed[i], HT.xmax, HT.xbins), by = binOf(swing[i], HT.ymax, HT.ybins);
+    if (bx >= 0 && by >= 0) H.heat[by * HT.xbins + bx]++;
+  }
+}
+function plain(H) { const o = {}; for (const k of Object.keys(H)) o[k] = Array.from(H[k]); return o; }
+
+// ---------- per-file summary ----------
+function summarize(P, name) {
+  const o = parseName(name);
+  o.file = name;
+  const miss = NEEDED.filter(function (k) { return !(k in P.cols); });
+  if (miss.length || P.n < 20) { o.error = miss.length ? 'thiếu cột: ' + miss.join(',') : 'quá ít dòng'; o.n = P.n; return o; }
+  const C = P.cols, n = P.n, t = C.time;
+  // whole-file quality
+  const dts = new Float64Array(n - 1);
+  for (let i = 0; i < n - 1; i++) dts[i] = t[i + 1] - t[i];
+  const dtMed = medianOf(dts); let dtMax = -Infinity; for (let i = 0; i < dts.length; i++) if (dts[i] > dtMax) dtMax = dts[i];
+  let nonfinite = 0;
+  for (let i = 0; i < n; i++) { for (let k = 0; k < P.names.length; k++) { if (!isFinite(C[P.names[k]][i])) { nonfinite++; break; } } }
+  o.n = n; o.dur = t[n - 1] - t[0]; o.dt_med = dtMed; o.dt_max = dtMax; o.dt_ratio = dtMax / dtMed; o.nonfinite = nonfinite;
+  const fs = 1 / dtMed;
+  // altitude core window
+  const alt = new Float64Array(n); for (let i = 0; i < n; i++) alt[i] = -C.pos_z[i];
+  const altMed = medianOf(alt);
+  let iUp = -1, iDn = -1;
+  for (let i = 0; i < n; i++) if (alt[i] >= CFG.CORE_ALT_FRAC * altMed) { if (iUp < 0) iUp = i; iDn = i; }
+  if (iUp < 0) { iUp = 0; iDn = n - 1; o.core_fallback = true; }
+  // full-file derived channels
+  const swingAll = new Float64Array(n), speedAll = new Float64Array(n), acchAll = new Float64Array(n), tiltAll = new Float64Array(n), tauAll = new Float64Array(n);
+  let uzero = 0, szero = 0;
+  for (let i = 0; i < n; i++) {
+    swingAll[i] = Math.hypot(C.val_alpha[i], C.val_beta[i]) * R2D;
+    speedAll[i] = Math.hypot(C.vel_x[i], C.vel_y[i]);
+    acchAll[i] = Math.hypot(C.acc_x[i], C.acc_y[i]);
+    tiltAll[i] = Math.acos(Math.max(-1, Math.min(1, Math.cos(C.att_roll[i]) * Math.cos(C.att_pitch[i])))) * R2D;
+    tauAll[i] = Math.hypot(C.tau_x[i], C.tau_y[i]);
+    if (C.u1N[i] < 1.0) uzero++;
+    if (Math.abs(C.val_alpha[i]) < CFG.ZERO_EPS_RAD && Math.abs(C.val_beta[i]) < CFG.ZERO_EPS_RAD) szero++;
+  }
+  o.climb_s = t[iUp] - t[0]; o.descent_s = t[n - 1] - t[iDn]; o.core_s = t[iDn] - t[iUp];
+  o.swing_climb_max = maxOf(swingAll.subarray(0, iUp + 1));
+  o.u1_zero_frac = uzero / n; o.alt_median = altMed; o.swing_zero_frac = szero / n;
+  // core views
+  const a = iUp, b = iDn + 1, m = b - a;
+  const sub = function (arr) { return arr.subarray(a, b); };
+  const speed = sub(speedAll), swing = sub(swingAll), acch = sub(acchAll), tilt = sub(tiltAll), tau = sub(tauAll);
+  const sSpeed = sortedCopy(speed);
+  o.speed_mean = meanOf(speed); o.speed_p95 = quantileSorted(sSpeed, 95); o.speed_max = sSpeed[m - 1];
+  o.vz_absmax = maxAbs(sub(C.vel_z));
+  o.acc_h_p99 = quantileSorted(sortedCopy(acch), 99);
+  o.acc_absmax = Math.max(maxAbs(sub(C.acc_x)), maxAbs(sub(C.acc_y)), maxAbs(sub(C.acc_z)));
+  const roll = new Float64Array(m), pitch = new Float64Array(m), er = new Float64Array(m), ep = new Float64Array(m);
+  for (let i = 0; i < m; i++) {
+    roll[i] = C.att_roll[a + i] * R2D; pitch[i] = C.att_pitch[a + i] * R2D;
+    er[i] = (C.sp_roll[a + i] - C.att_roll[a + i]) * R2D; ep[i] = (C.sp_pitch[a + i] - C.att_pitch[a + i]) * R2D;
+  }
+  o.roll_absmax = maxAbs(roll); o.pitch_absmax = maxAbs(pitch);
+  const sTilt = sortedCopy(tilt); o.tilt_p95 = quantileSorted(sTilt, 95); o.tilt_p99 = quantileSorted(sTilt, 99); o.tilt_max = sTilt[m - 1];
+  o.err_roll_rms = rmsOf(er); o.err_pitch_rms = rmsOf(ep); o.err_roll_mean = meanOf(er); o.err_pitch_mean = meanOf(ep);
+  o.rate_p_rms = rmsOf(sub(C.rate_p)); o.rate_q_rms = rmsOf(sub(C.rate_q)); o.rate_r_rms = rmsOf(sub(C.rate_r));
+  const B = CFG.BANDS;
+  for (const ch of ['rate_q', 'rate_p']) {
+    const S = spectrum(sub(C[ch]));
+    const hf = bandMs(S, fs, B.hf[0], B.hf[1]), lf = bandMs(S, fs, B.lf[0], B.lf[1]);
+    o[ch + '_hf_rms'] = Math.sqrt(hf); o[ch + '_hf_ratio'] = (hf + lf) > 0 ? hf / (hf + lf) : 0;
+  }
+  const alpha = new Float64Array(m), beta = new Float64Array(m);
+  for (let i = 0; i < m; i++) { alpha[i] = C.val_alpha[a + i] * R2D; beta[i] = C.val_beta[a + i] * R2D; }
+  const sSw = sortedCopy(swing);
+  o.alpha_absmax = maxAbs(alpha); o.beta_absmax = maxAbs(beta);
+  let amin = Infinity, amax = -Infinity, bmin = Infinity, bmax = -Infinity;     // peak-to-peak of the swing labels in the flight core
+  for (let i = 0; i < m; i++) { const av = alpha[i], bv = beta[i]; if (av < amin) amin = av; if (av > amax) amax = av; if (bv < bmin) bmin = bv; if (bv > bmax) bmax = bv; }
+  o.swing_range_deg = Math.max(amax - amin, bmax - bmin);
+  o.swing_rms = rmsOf(swing); o.swing_p95 = quantileSorted(sSw, 95); o.swing_max = sSw[m - 1];
+  o.dalpha_absmax = maxAbs(sub(C.val_d_alpha)); o.dbeta_absmax = maxAbs(sub(C.val_d_beta));
+  let ds = 0; for (let i = 0; i < m; i++) { const da = C.val_d_alpha[a + i], db = C.val_d_beta[a + i]; ds += da * da + db * db; }
+  o.dswing_rms = Math.sqrt(ds / m);
+  const sTau = sortedCopy(tau);
+  o.tau_rms = rmsOf(tau); o.tau_p99 = quantileSorted(sTau, 99); o.tau_max = sTau[m - 1];
+  const u = sub(C.u1N), pz = sub(C.pos_z), px = sub(C.pos_x), py = sub(C.pos_y);
+  o.u1_median = medianOf(u); o.u1_max = maxOf(u);
+  let zmin = Infinity, zmax = -Infinity, xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+  for (let i = 0; i < m; i++) {
+    if (pz[i] < zmin) zmin = pz[i]; if (pz[i] > zmax) zmax = pz[i];
+    if (px[i] < xmin) xmin = px[i]; if (px[i] > xmax) xmax = px[i];
+    if (py[i] < ymin) ymin = py[i]; if (py[i] > ymax) ymax = py[i];
+  }
+  o.alt_min = -zmax; o.alt_max = -zmin; o.x_range = xmax - xmin; o.y_range = ymax - ymin;
+  o.true_mp = medianOf(sub(C.true_mp)); o.true_l = medianOf(sub(C.true_l)); o.true_lx = medianOf(sub(C.true_lx)); o.true_ly = medianOf(sub(C.true_ly));
+  o.mp_hat_med = medianOf(sub(C.mp_hat));
+  o.u1_resid = o.u1_median - (CFG.PHYS.MQ_KG + o.true_mp) * CFG.PHYS.G;   // hover thrust minus (mq + mp) g
+  const Sa = spectrum(alpha), Sb = spectrum(beta);
+  const da_ = domFreq(Sa, fs, B.swing[0], B.swing[1]), db_ = domFreq(Sb, fs, B.swing[0], B.swing[1]);
+  o.f_swing = da_.p >= db_.p ? da_.f : db_.f;
+  // fixed-bin histograms: whole file and core only
+  const Hall = makeHists(), Hcore = makeHists();
+  addHist(Hall, speedAll, swingAll, acchAll, tiltAll, tauAll, 0, n - 1);
+  addHist(Hcore, speedAll, swingAll, acchAll, tiltAll, tauAll, iUp, iDn);
+  o.hist = { all: plain(Hall), core: plain(Hcore) };
+  return o;
+}
+
+function analyzeBuffer(buf, name) { return summarize(parseCsv(buf), name); }
+return { parseCsv: parseCsv, summarize: summarize, analyzeBuffer: analyzeBuffer, parseName: parseName, NEEDED: NEEDED };
+
+</script>
+<script>
+'use strict';
+// ===== PARAMETERS (pure data: it is also serialised into the Web Workers) =====
+const CFG = {
+  VERSION: 4,                                  // bump when core.js changes: invalidates the IndexedDB summary cache (v4: swing_zero_frac, swing_range_deg, tilt_p95)
+  ZERO_EPS_RAD: 1e-9,                          // |alpha| and |beta| below this count as "swing label = 0" (sensor/label missing)
+  WORKERS_DEFAULT: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 2)),
+  CORE_ALT_FRAC: 0.85,                         // "flight core" = first..last sample with altitude >= frac * median altitude
+  BANDS: { hf: [3, 8], lf: [0.05, 3], swing: [0.1, 3] },   // Hz, in the logged (Simulink) time base
+  PHYS: { MQ_KG: 2.075, G: 9.81 },             // InitParam_v2.m: quad mass; hover thrust = (mq + mp) g
+  HIST: {                                      // fixed-bin row-level histograms stored per file (overflow goes to the last bin)
+    speed: { max: 4, bins: 40 },               // m/s horizontal speed
+    swing: { max: 60, bins: 60 },              // deg, payload swing magnitude hypot(alpha, beta)
+    acc: { max: 8, bins: 40 },                 // m/s^2 horizontal acceleration
+    tilt: { max: 30, bins: 60 },               // deg, airframe tilt
+    tau: { max: 2, bins: 40 }                  // N m, |tau_xy|
+  },
+  HEAT: { xmax: 4, xbins: 16, ymax: 45, ybins: 15 },       // speed x swing density grid
+  EXPECTED: { mp: [0.01, 0.8], L: [0.5, 2.0], lx: [-0.05, 0.05], ly: [-0.05, 0.05], targetPerType: 100 },  // Collect V2 RANDOM_* ranges
+  PARAM_BINS: 20,
+  HEAT_PARAM_BINS: 8,                          // grid for mp x L and lx x ly coverage
+  VERDICT: { ksWarn: 0.05, ksBad: 0.01, typeRatioWarn: 1.25, typeRatioBad: 2.0, fastSpeed: 2.0, fastShareWarn: 0.10, fastShareBad: 0.03 },
+  ROBUST_Z: { thr: 6, keys: ['speed_p95', 'swing_rms', 'tilt_max', 'err_roll_rms', 'err_pitch_rms', 'rate_q_hf_rms', 'tau_p99', 'acc_h_p99'] },
+  // Smart merge of several datasets (section 7). Defaults reflect this project (see notes in the merge panel).
+  MERGE: {
+    ANCHOR_NAME_RE: 'V2',                      // a source whose folder name matches starts as "anchor" (kept whole), the others as "fill"
+    OUT_DIR_NAME: 'Dataset_Merged',            // default name of the merged folder (preprocess_dataset_v3.py --raw_dir <this>)
+    SEED: 1,                                   // tie-break seed of the greedy selection (reproducible)
+    TARGET_N: 0,                               // 0 = stop automatically when no file brings the mix closer to the target
+    STOP_SCORE: -0.25,                         // automatic stop: best candidate score below this (score in [-inf, 1], 1 = fills an empty bin on every axis)
+    RANGE_TOL_FRAC: 0.01,                      // parameter-range test tolerance, as a fraction of the range width (labels like 0.0500001)
+    ELIG: { flagged: true, zeroOn: true, maxZeroFrac: 0.2, minRangeDeg: 0.01, durOn: true, minDur: 40, coreOn: true, minCore: 20,
+            swingOn: true, maxSwingP95: 60, tiltOn: true, maxTiltP95: 30, rangeOn: true },
+    // Balance axes. edges split the axis into edges.length+1 bins; targets = relative shares of those bins (normalised).
+    AXES: [
+      { id: 'mp',   label: 'Khối lượng m_p',            key: 'true_mp',   unit: 'kg',  on: true, weight: 1,   edges: [0.2, 0.4, 0.6],       targets: [1, 1, 1, 1] },
+      { id: 'L',    label: 'Chiều dài dây L',           key: 'true_l',    unit: 'm',   on: true, weight: 1,   edges: [0.875, 1.25, 1.625],  targets: [1, 1, 1, 1] },
+      { id: 'ecc',  label: 'Độ lệch tâm √(lx²+ly²)',    key: 'ecc',       unit: 'm',   on: true, weight: 1,   edges: [0.005, 0.025, 0.045], targets: [0.15, 0.25, 0.30, 0.30] },
+      { id: 'spd',  label: 'Vận tốc ngang P95',         key: 'speed_p95', unit: 'm/s', on: true, weight: 1,   edges: [0.8, 1.6, 2.4],       targets: [0.35, 0.40, 0.15, 0.10] },   // V1+V2 together hold only ~80-110 files above 1.6 m/s: higher shares are unreachable by merging
+      { id: 'type', label: 'Loại quỹ đạo',              key: 'ob_type',   unit: '',    on: true, weight: 0.5, edges: [1.5, 2.5, 3.5, 4.5, 5.5], targets: [1, 1, 1, 1, 1, 1] }
+    ]
+  },
+  PREVIEW_MAX_POINTS: 4000,
+  SCATTER_MAX_POINTS: 2500,
+  TABLE_PAGE: 250,
+  QUARANTINE_DIR: '_quarantine',
+  QUARANTINE_MANIFEST: 'quarantine_manifest.csv',
+  DB_NAME: 'dataset_inspector',
+  // Anomaly rules. op: gt (value > thr) | lt (value < thr) | absgt (|value| > thr). hard = on by default.
+  RULES: [
+    { id: 'tilt', short: 'Nghiêng thân',   key: 'tilt_max',      op: 'gt',    thr: 60,   on: true,  unit: '°',     label: 'Nghiêng thân > ngưỡng (lật / mất ổn định)' },
+    { id: 'swing', short: 'Lắc cực đại',  key: 'swing_max',     op: 'gt',    thr: 90,   on: true,  unit: '°',     label: 'Biên độ lắc tải cực đại > ngưỡng (khi đã lên cao)' },
+    { id: 'speed', short: 'Vận tốc',  key: 'speed_max',     op: 'gt',    thr: 8,    on: true,  unit: 'm/s',   label: 'Vận tốc ngang cực đại > ngưỡng' },
+    { id: 'acc', short: 'Gia tốc',    key: 'acc_absmax',    op: 'gt',    thr: 40,   on: true,  unit: 'm/s²',  label: 'Gia tốc cực đại > ngưỡng' },
+    { id: 'hfq', short: 'Rung HF pitch',    key: 'rate_q_hf_rms', op: 'gt',    thr: 0.15, on: true,  unit: 'rad/s', label: 'Rung tần số cao trục pitch (3-8 Hz) > ngưỡng' },
+    { id: 'thrust', short: 'Lực nâng lệch', key: 'u1_resid',      op: 'absgt', thr: 0.6,  on: true,  unit: 'N',     label: '|Lực nâng khi bay - (mq+mp)g| > ngưỡng (nhãn khối lượng nghi sai)' },
+    { id: 'swz', short: 'Lắc = 0',      key: 'swing_zero_frac', op: 'gt', thr: 0.999, on: true, unit: '(tỉ lệ)', label: 'Góc lắc α = β = 0 trên hơn ngưỡng tỉ lệ số mẫu của cả file (nhãn cảm biến lắc bị mất)' },
+    { id: 'swflat', short: 'Lắc phẳng', key: 'swing_range_deg', op: 'lt', thr: 0.01, on: true, unit: '°',   label: 'Biên độ dao động của α, β trong đoạn bay < ngưỡng (nhãn lắc đứng yên, không có dao động thật)' },
+    { id: 'dur', short: 'Quá ngắn',   key: 'dur',           op: 'lt',    thr: 40,   on: true,  unit: 's',     label: 'Thời lượng < ngưỡng' },
+    { id: 'nan', short: 'NaN / Inf',    key: 'nonfinite',     op: 'gt',    thr: 0,    on: true,  unit: 'dòng',  label: 'Có dòng NaN / Inf' },
+    { id: 'dt', short: 'Mất mẫu',     key: 'dt_ratio',      op: 'gt',    thr: 1.5,  on: true,  unit: '×',     label: 'Bước thời gian lớn nhất / trung vị > ngưỡng (mất mẫu)' },
+    { id: 'errr', short: 'Sai số roll',   key: 'err_roll_rms',  op: 'gt',    thr: 15,   on: false, unit: '°',     label: 'Sai số bám roll RMS > ngưỡng' },
+    { id: 'errp', short: 'Sai số pitch',   key: 'err_pitch_rms', op: 'gt',    thr: 10,   on: false, unit: '°',     label: 'Sai số bám pitch RMS > ngưỡng' },
+    { id: 'swrms', short: 'Lắc RMS',  key: 'swing_rms',     op: 'gt',    thr: 30,   on: false, unit: '°',     label: 'Lắc tải RMS > ngưỡng' }
+  ]
+};
+
+// ===== UTILITIES, THEME, CHARTS (self-contained SVG, no external libraries) =====
+const NS = 'http://www.w3.org/2000/svg';
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in (attrs || {})) {
+    const v = attrs[k];
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null) e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return e;
+}
+function sv(tag, attrs, ...kids) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in (attrs || {})) { const v = attrs[k]; if (v == null) continue; if (k === 'text') e.textContent = v; else e.setAttribute(k, v); }
+  for (const kid of kids.flat()) if (kid != null) e.append(kid);
+  return e;
+}
+const fmt = (v, d) => (v == null || !isFinite(v)) ? '–' : (Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(d == null ? 2 : d));
+const fmtInt = v => (v == null || !isFinite(v)) ? '–' : Math.round(v).toLocaleString('vi-VN');
+const pad2 = n => String(n).padStart(2, '0');
+const fmtDT = ms => { const d = new Date(ms); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
+const fmtDay = ms => { const d = new Date(ms); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
+const textW = (s, fs) => String(s).length * fs * 0.56;
+function wrapText(s, maxChars) {
+  const words = String(s).split(/\s+/), lines = []; let cur = '';
+  for (const w of words) { if ((cur + ' ' + w).trim().length > maxChars && cur) { lines.push(cur); cur = w; } else cur = (cur + ' ' + w).trim(); }
+  if (cur) lines.push(cur); return lines;
+}
+function niceTicks(lo, hi, target) {
+  if (!(hi > lo)) { hi = lo + 1; }
+  const span = hi - lo, raw = span / (target || 5), mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag, step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag;
+  const t = []; for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) t.push(+v.toPrecision(12));
+  return t;
+}
+const lerp = (a, b, t) => a + (b - a) * t;
+function setKids(el, ...kids) { el.replaceChildren(...kids.flat().filter(k => k != null)); }
+const leftFor = (labels, fs) => Math.max(70, Math.ceil(Math.max(0, ...labels.map(l => textW(l, fs || 12))) + 22));
+function hex2rgb(x) { return [parseInt(x.slice(1, 3), 16), parseInt(x.slice(3, 5), 16), parseInt(x.slice(5, 7), 16)]; }
+function rgb2hex(c) { return '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join(''); }
+function mixHex(a, b, t) { const A = hex2rgb(a), B = hex2rgb(b); return rgb2hex([lerp(A[0], B[0], t), lerp(A[1], B[1], t), lerp(A[2], B[2], t)]); }
+function lumi(x) { const c = hex2rgb(x).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+const inkOn = bg => lumi(bg) > 0.35 ? '#0b0b0b' : '#ffffff';
+
+// ---------- theme (palette from the dataviz reference instance; validated adjacent-pair for 6 slots, light and dark) ----------
+const THEMES = {
+  light: { surface: '#ffffff', page: '#f9f9f9', ink: '#191919', ink2: '#666666', grid: '#e7e7e7', axis: '#c2c2c2', hair: 'rgba(11,11,11,0.10)',
+    series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'],
+    seq: ['#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#1757ac', '#0e3d7e'], mid: '#efefef',
+    good: '#006c10', warn: '#b57a00', bad: '#dc3c3d', other: '#9c9c9c' },
+  dark: { surface: '#191919', page: '#0b0b0b', ink: '#efefef', ink2: '#9c9c9c', grid: '#303030', axis: '#474747', hair: 'rgba(255,255,255,0.10)',
+    series: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'],
+    seq: ['#0e3d7e', '#1757ac', '#2370cd', '#338ced', '#6aabf1', '#9dc8f7', '#cce3fd'], mid: '#383838',
+    good: '#53c556', warn: '#fbb315', bad: '#dc3c3d', other: '#6b6b6b' }
+};
+let P = THEMES.light, themeName = 'light';
+const FONT = 'system-ui,-apple-system,"Segoe UI",sans-serif';
+function setTheme(name) {
+  themeName = name; P = THEMES[name];
+  const r = document.documentElement; r.dataset.theme = name;
+  const map = { surface: P.surface, page: P.page, ink: P.ink, ink2: P.ink2, grid: P.grid, axis: P.axis, hair: P.hair, good: P.good, warn: P.warn, bad: P.bad, s1: P.series[0] };
+  for (const k in map) r.style.setProperty('--' + k, map[k]);
+  r.style.colorScheme = name;
+}
+function seqColor(t) { const s = P.seq, x = Math.max(0, Math.min(1, t)) * (s.length - 1), i = Math.min(s.length - 2, Math.floor(x)); return mixHex(s[i], s[i + 1], x - i); }
+function divColor(r) { const pole = r >= 0 ? P.series[0] : P.series[7]; return mixHex(P.mid, pole, Math.min(1, Math.abs(r))); }
+
+// ---------- tooltip ----------
+const tip = (function () {
+  let box;
+  function ensure() { if (!box) { box = h('div', { class: 'tip', role: 'tooltip' }); document.body.append(box); } return box; }
+  return {
+    show(evt, title, rows) {
+      const b = ensure(); b.replaceChildren();
+      if (title) b.append(h('div', { class: 'tip-t', text: title }));
+      for (const r of rows || []) {
+        const line = h('div', { class: 'tip-r' });
+        if (r.color) line.append(h('span', { class: 'tip-k', style: 'background:' + r.color }));
+        line.append(h('b', { text: r.value }), h('span', { text: ' ' + (r.label || '') }));
+        b.append(line);
+      }
+      b.style.display = 'block';
+      const pad = 14; let x = evt.clientX + pad, y = evt.clientY + pad;
+      const bw = b.offsetWidth, bh = b.offsetHeight;
+      if (x + bw > innerWidth - 8) x = evt.clientX - bw - pad;
+      if (y + bh > innerHeight - 8) y = evt.clientY - bh - pad;
+      b.style.left = Math.max(4, x) + 'px'; b.style.top = Math.max(4, y) + 'px';
+    },
+    hide() { if (box) box.style.display = 'none'; }
+  };
+})();
+
+// ---------- chart frame ----------
+// Returns {svg, plot:{x0,y0,x1,y1}} ; title / subtitle / legend / caption are part of the SVG so that PNG export is self-contained.
+function frame(o) {
+  const w = o.w, fs = 12, lines = [];
+  const capLines = o.caption ? wrapText(o.caption, Math.max(30, Math.floor((w - 24) / (11 * 0.56)))) : [];
+  let y = 24;
+  const kids = [];
+  kids.push(sv('rect', { x: 0, y: 0, width: w, height: 10000, fill: P.surface, class: 'bg' }));
+  kids.push(sv('text', { x: 12, y: y, 'font-size': 15, 'font-weight': 600, fill: P.ink, 'font-family': FONT, text: o.title }));
+  if (o.subtitle) { y += 18; kids.push(sv('text', { x: 12, y: y, 'font-size': fs, fill: P.ink2, 'font-family': FONT, text: o.subtitle })); }
+  // legend (>= 2 series)
+  if (o.legend && o.legend.length >= 2) {
+    let lx = 12, ly = y + 20;
+    for (const it of o.legend) {
+      const tw = textW(it.name, fs) + 26;
+      if (lx + tw > w - 8) { lx = 12; ly += 18; }
+      kids.push(markShape(it.shape || 'rect', lx + 5, ly - 4, 5, it.color));
+      kids.push(sv('text', { x: lx + 14, y: ly, 'font-size': fs, fill: P.ink2, 'font-family': FONT, text: it.name }));
+      lx += tw;
+    }
+    y = ly;
+  }
+  const top = y + 26, bottomPad = o.bottom == null ? 38 : o.bottom;
+  const H = o.h, plotBottom = H - bottomPad - capLines.length * 14 - (capLines.length ? 6 : 0);
+  const left = o.left == null ? 54 : o.left, right = o.right == null ? 16 : o.right;
+  capLines.forEach((ln, i) => kids.push(sv('text', { x: 12, y: H - capLines.length * 14 + i * 14 + 8, 'font-size': 11, fill: P.ink2, 'font-family': FONT, text: ln })));
+  const totalH = Math.max(H, top + 80);
+  const svg = sv('svg', { xmlns: NS, width: w, height: totalH, viewBox: '0 0 ' + w + ' ' + totalH, role: 'img', 'aria-label': o.title + (o.subtitle ? ' – ' + o.subtitle : '') }, kids);
+  svg.querySelector('.bg').setAttribute('height', totalH);
+  return { svg, plot: { x0: left, y0: top, x1: w - right, y1: plotBottom }, w, H: totalH };
+}
+function markShape(shape, cx, cy, r, color, ring) {
+  const common = { fill: color }; if (ring) { common.stroke = P.surface; common['stroke-width'] = 2; }
+  switch (shape) {
+    case 'circle': return sv('circle', Object.assign({ cx, cy, r }, common));
+    case 'square': return sv('rect', Object.assign({ x: cx - r, y: cy - r, width: 2 * r, height: 2 * r }, common));
+    case 'triangle': return sv('path', Object.assign({ d: `M${cx},${cy - r - 1}L${cx + r + 1},${cy + r}L${cx - r - 1},${cy + r}Z` }, common));
+    case 'diamond': return sv('path', Object.assign({ d: `M${cx},${cy - r - 1}L${cx + r + 1},${cy}L${cx},${cy + r + 1}L${cx - r - 1},${cy}Z` }, common));
+    case 'cross': return sv('path', Object.assign({ d: `M${cx - r},${cy - r}L${cx + r},${cy + r}M${cx - r},${cy + r}L${cx + r},${cy - r}`, fill: 'none', stroke: color, 'stroke-width': 2.4, 'stroke-linecap': 'round' }));
+    case 'plus': return sv('path', Object.assign({ d: `M${cx - r},${cy}L${cx + r},${cy}M${cx},${cy - r}L${cx},${cy + r}`, fill: 'none', stroke: color, 'stroke-width': 2.4, 'stroke-linecap': 'round' }));
+    default: return sv('rect', Object.assign({ x: cx - 5, y: cy - 4, width: 10, height: 8, rx: 2 }, common));
+  }
+}
+const SHAPES = ['circle', 'square', 'triangle', 'diamond', 'cross', 'plus'];
+
+function axisX(svg, pl, scale, ticks, fmtf, label) {
+  svg.append(sv('line', { x1: pl.x0, x2: pl.x1, y1: pl.y1, y2: pl.y1, stroke: P.axis, 'stroke-width': 1 }));
+  for (const t of ticks) {
+    const x = scale(t);
+    svg.append(sv('line', { x1: x, x2: x, y1: pl.y1, y2: pl.y1 + 4, stroke: P.axis }));
+    svg.append(sv('text', { x, y: pl.y1 + 17, 'text-anchor': 'middle', 'font-size': 11, fill: P.ink2, 'font-family': FONT, text: fmtf(t) }));
+  }
+  if (label) svg.append(sv('text', { x: (pl.x0 + pl.x1) / 2, y: pl.y1 + 32, 'text-anchor': 'middle', 'font-size': 12, fill: P.ink2, 'font-family': FONT, text: label }));
+}
+function axisY(svg, pl, scale, ticks, fmtf, label, grid) {
+  for (const t of ticks) {
+    const y = scale(t);
+    if (grid !== false) svg.append(sv('line', { x1: pl.x0, x2: pl.x1, y1: y, y2: y, stroke: P.grid, 'stroke-width': 1 }));
+    svg.append(sv('text', { x: pl.x0 - 8, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: P.ink2, 'font-family': FONT, text: fmtf(t) }));
+  }
+  if (label) { const tx = 14, ty = (pl.y0 + pl.y1) / 2; svg.append(sv('text', { x: tx, y: ty, 'text-anchor': 'middle', 'font-size': 12, fill: P.ink2, 'font-family': FONT, transform: `rotate(-90 ${tx} ${ty})`, text: label })); }
+}
+const tickFmt = v => Math.abs(v) >= 10000 ? (v / 1000).toFixed(0) + 'K' : (Number.isInteger(v) ? String(v) : String(+v.toFixed(3)));
+
+// ---------- stacked histogram ----------
+// o: {w,h,title,subtitle,caption,edges[],groups[{name,color,counts[]}],xLabel,yLabel,ref(count per bin or null),refLabel,fmtX,unit}
+function histChart(o) {
+  const f = frame(Object.assign({}, o, { legend: (o.groups.length >= 2 && !o.ylog) ? o.groups.map(g => ({ name: g.name, color: g.color })) : null }));
+  const { svg, plot: pl } = f, nb = o.edges.length - 1;
+  const tot = new Array(nb).fill(0);
+  for (const g of o.groups) for (let i = 0; i < nb; i++) tot[i] += g.counts[i] || 0;
+  const draw = o.ylog ? [{ name: 'Tất cả nhóm', color: P.series[0], counts: tot }] : o.groups;
+  const ymax = Math.max(1, ...tot, o.ref || 0) * 1.08;
+  let yt, yMax;
+  if (o.ylog) { yMax = Math.pow(10, Math.ceil(Math.log10(ymax + 1))); yt = []; for (let v = 1; v <= yMax; v *= 10) yt.push(v); }
+  else { yt = niceTicks(0, ymax, 4); yMax = yt[yt.length - 1] || ymax; }
+  const x = v => pl.x0 + (v - o.edges[0]) / (o.edges[nb] - o.edges[0]) * (pl.x1 - pl.x0);
+  const y = o.ylog ? (v => pl.y1 - Math.log10(1 + v) / Math.log10(1 + yMax) * (pl.y1 - pl.y0)) : (v => pl.y1 - v / yMax * (pl.y1 - pl.y0));
+  axisY(svg, pl, y, yt, tickFmt, (o.yLabel || 'Số file') + (o.ylog ? ' (thang log)' : ''));
+  const xt = niceTicks(o.edges[0], o.edges[nb], 6);
+  axisX(svg, pl, x, xt, o.fmtX || tickFmt, o.xLabel);
+  const slot = (pl.x1 - pl.x0) / nb, bw = Math.min(40, Math.max(1.5, slot - 2));
+  for (let i = 0; i < nb; i++) {
+    const cx = (x(o.edges[i]) + x(o.edges[i + 1])) / 2; let acc = 0;
+    const live = draw.filter(g => (g.counts[i] || 0) > 0);
+    live.forEach((g, gi) => {
+      const c = g.counts[i], y0 = y(acc), y1 = y(acc + c); acc += c;
+      const top = gi === live.length - 1, hh = y0 - y1 - (gi > 0 ? 2 : 0), yy = y1;
+      if (hh <= 0) return;
+      const r = top ? Math.min(4, bw / 2, hh) : 0, xl = cx - bw / 2, xr = cx + bw / 2;
+      const d = top && r > 0 ? `M${xl},${yy + hh}L${xl},${yy + r}Q${xl},${yy} ${xl + r},${yy}L${xr - r},${yy}Q${xr},${yy} ${xr},${yy + r}L${xr},${yy + hh}Z`
+        : `M${xl},${yy + hh}L${xl},${yy}L${xr},${yy}L${xr},${yy + hh}Z`;
+      svg.append(sv('path', { d, fill: g.color, 'data-bin': i }));
+    });
+  }
+  if (o.ref != null) {
+    const yy = y(o.ref), rx0 = o.refFrom == null ? pl.x0 : x(o.refFrom), rx1 = o.refTo == null ? pl.x1 : x(o.refTo);
+    svg.append(sv('line', { x1: rx0, x2: rx1, y1: yy, y2: yy, stroke: P.ink, 'stroke-width': 2, 'stroke-linecap': 'round' }));
+    svg.append(sv('text', { x: Math.min(pl.x1 - 4, rx1 - 4), y: yy - 6, 'text-anchor': 'end', 'font-size': 11, fill: P.ink, stroke: P.surface, 'stroke-width': 3, 'paint-order': 'stroke', 'font-family': FONT, text: o.refLabel || 'kỳ vọng nếu phân bố đều' }));
+  }
+  // hover: one hit column per bin
+  const hover = sv('rect', { x: pl.x0, y: pl.y0, width: pl.x1 - pl.x0, height: pl.y1 - pl.y0, fill: 'transparent' });
+  const hi = sv('rect', { fill: P.ink, opacity: 0.06, y: pl.y0, height: pl.y1 - pl.y0, display: 'none' });
+  svg.append(hi, hover);
+  hover.addEventListener('pointermove', e => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * (f.w / r.width);
+    const i = Math.max(0, Math.min(nb - 1, Math.floor((px - pl.x0) / slot)));
+    hi.setAttribute('x', pl.x0 + i * slot); hi.setAttribute('width', slot); hi.setAttribute('display', 'block');
+    const rows = o.groups.filter(g => (g.counts[i] || 0) > 0).map(g => ({ color: g.color, value: fmtInt(g.counts[i]), label: g.name }));
+    rows.push({ value: fmtInt(tot[i]), label: 'tổng' + (o.unit ? ' ' + o.unit : '') });
+    tip.show(e, (o.fmtX || tickFmt)(o.edges[i]) + ' – ' + (o.fmtX || tickFmt)(o.edges[i + 1]), rows);
+  });
+  hover.addEventListener('pointerleave', () => { hi.setAttribute('display', 'none'); tip.hide(); });
+  const headers = ['bin_from', 'bin_to', ...o.groups.map(g => g.name), 'total'];
+  const rows = []; for (let i = 0; i < nb; i++) rows.push([+o.edges[i].toPrecision(5), +o.edges[i + 1].toPrecision(5), ...o.groups.map(g => g.counts[i] || 0), tot[i]]);
+  return { svg, table: { headers, rows } };
+}
+
+// ---------- 2D heat map ----------
+// o: {grid[ny][nx], xEdges, yEdges, xLabel, yLabel, fmtX, fmtY, countLabel}
+function heatChart(o) {
+  const nx = o.xEdges.length - 1, ny = o.yEdges.length - 1;
+  const f = frame(Object.assign({}, o, { right: 74 })); const { svg, plot: pl } = f;
+  const sc = v => o.log ? Math.log1p(v) / Math.log1p(vmax) : v / vmax;
+  let vmax = 0; for (const r of o.grid) for (const v of r) if (v > vmax) vmax = v;
+  const cw = (pl.x1 - pl.x0) / nx, ch = (pl.y1 - pl.y0) / ny;
+  const cellX = i => pl.x0 + i * cw, cellY = j => pl.y1 - (j + 1) * ch;
+  const fx = o.fmtX || tickFmt, fy = o.fmtY || tickFmt;
+  const hl = sv('rect', { fill: 'none', stroke: P.ink, 'stroke-width': 2, display: 'none', 'pointer-events': 'none' });
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const v = o.grid[j][i];
+    const c = sv('rect', { x: cellX(i) + 1, y: cellY(j) + 1, width: cw - 2, height: ch - 2, rx: 2,
+      fill: v > 0 ? seqColor(0.12 + 0.88 * sc(v)) : 'none', stroke: v > 0 ? 'none' : P.axis, 'stroke-width': 1 });
+    svg.append(c);
+    if (cw > 30 && ch > 15) {
+      const bg = v > 0 ? seqColor(0.12 + 0.88 * sc(v)) : P.surface;
+      svg.append(sv('text', { x: cellX(i) + cw / 2, y: cellY(j) + ch / 2 + 4, 'text-anchor': 'middle', 'font-size': 10, 'font-family': FONT, 'pointer-events': 'none',
+        fill: v > 0 ? inkOn(bg) : P.ink2, text: v > 0 ? (v >= 1000 ? (v / 1000).toFixed(1) + 'K' : String(v)) : '0' }));
+    }
+  }
+  svg.append(hl);
+  const hit = sv('rect', { x: pl.x0, y: pl.y0, width: pl.x1 - pl.x0, height: pl.y1 - pl.y0, fill: 'transparent' });
+  svg.append(hit);
+  hit.addEventListener('pointermove', e => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * (f.w / r.width), py = (e.clientY - r.top) * (f.H / r.height);
+    const i = Math.max(0, Math.min(nx - 1, Math.floor((px - pl.x0) / cw))), j = Math.max(0, Math.min(ny - 1, Math.floor((pl.y1 - py) / ch)));
+    hl.setAttribute('x', cellX(i) + 1); hl.setAttribute('y', cellY(j) + 1); hl.setAttribute('width', cw - 2); hl.setAttribute('height', ch - 2); hl.setAttribute('display', 'block');
+    tip.show(e, (o.xLabel ? o.xLabel + ' ' : '') + fx(o.xEdges[i]) + '–' + fx(o.xEdges[i + 1]) + ' | ' + (o.yLabel ? o.yLabel + ' ' : '') + fy(o.yEdges[j]) + '–' + fy(o.yEdges[j + 1]),
+      [{ value: fmtInt(o.grid[j][i]), label: o.countLabel || 'file' }]);
+  });
+  hit.addEventListener('pointerleave', () => { hl.setAttribute('display', 'none'); tip.hide(); });
+  // axes: tick labels at bin edges (thinned)
+  const stepX = Math.ceil(nx / 8), stepY = Math.ceil(ny / 6);
+  svg.append(sv('line', { x1: pl.x0, x2: pl.x1, y1: pl.y1, y2: pl.y1, stroke: P.axis }));
+  for (let i = 0; i <= nx; i += stepX) svg.append(sv('text', { x: pl.x0 + i * cw, y: pl.y1 + 16, 'text-anchor': 'middle', 'font-size': 11, fill: P.ink2, 'font-family': FONT, text: fx(o.xEdges[i]) }));
+  for (let j = 0; j <= ny; j += stepY) svg.append(sv('text', { x: pl.x0 - 8, y: pl.y1 - j * ch + 4, 'text-anchor': 'end', 'font-size': 11, fill: P.ink2, 'font-family': FONT, text: fy(o.yEdges[j]) }));
+  if (o.xLabel) svg.append(sv('text', { x: (pl.x0 + pl.x1) / 2, y: pl.y1 + 32, 'text-anchor': 'middle', 'font-size': 12, fill: P.ink2, 'font-family': FONT, text: o.xLabel }));
+  if (o.yLabel) { const tx = 14, ty = (pl.y0 + pl.y1) / 2; svg.append(sv('text', { x: tx, y: ty, 'text-anchor': 'middle', 'font-size': 12, fill: P.ink2, 'font-family': FONT, transform: `rotate(-90 ${tx} ${ty})`, text: o.yLabel })); }
+  // colour bar
+  const bx = pl.x1 + 14, bh = pl.y1 - pl.y0, gid = 'g' + Math.random().toString(36).slice(2, 7);
+  const grad = sv('linearGradient', { id: gid, x1: 0, y1: 1, x2: 0, y2: 0 });
+  for (let k = 0; k <= 6; k++) grad.append(sv('stop', { offset: k / 6, 'stop-color': seqColor(0.12 + 0.88 * k / 6) }));
+  svg.append(sv('defs', {}, grad), sv('rect', { x: bx, y: pl.y0, width: 12, height: bh, rx: 3, fill: `url(#${gid})` }));
+  svg.append(sv('text', { x: bx + 18, y: pl.y0 + 10, 'font-size': 11, fill: P.ink2, 'font-family': FONT, text: fmtInt(vmax) }));
+  svg.append(sv('text', { x: bx + 18, y: pl.y1, 'font-size': 11, fill: P.ink2, 'font-family': FONT, text: '>0' }));
+  if (o.log) svg.append(sv('text', { x: bx + 18, y: (pl.y0 + pl.y1) / 2, 'font-size': 10, fill: P.ink2, 'font-family': FONT, text: 'thang log' }));
+  const headers = [(o.yLabel || 'y') + ' \\ ' + (o.xLabel || 'x'), ...Array.from({ length: nx }, (_, i) => fx(o.xEdges[i]) + '–' + fx(o.xEdges[i + 1]))];
+  const rows = []; for (let j = ny - 1; j >= 0; j--) rows.push([fy(o.yEdges[j]) + '–' + fy(o.yEdges[j + 1]), ...o.grid[j]]);
+  return { svg, table: { headers, rows } };
+}
+
+// ---------- scatter ----------
+// o: {points[{x,y,g,label,id}], groups[{name,color,shape}], lines[{name,color,pts[[x,y]]}], xLabel,yLabel,fmtX,fmtY,xTime,onPick,xRange,yRange}
+function scatterChart(o) {
+  const shaped = o.groups.length > 3;
+  const legend = o.groups.length >= 2 ? o.groups.map((g, i) => ({ name: g.name, color: g.color, shape: shaped ? (g.shape || SHAPES[i % SHAPES.length]) : 'circle' })) : null;
+  const f = frame(Object.assign({}, o, { legend })); const { svg, plot: pl } = f;
+  let xs0 = Infinity, xs1 = -Infinity, ys0 = Infinity, ys1 = -Infinity;
+  for (const p of o.points) { if (p.x < xs0) xs0 = p.x; if (p.x > xs1) xs1 = p.x; if (p.y < ys0) ys0 = p.y; if (p.y > ys1) ys1 = p.y; }
+  for (const L of o.lines || []) for (const q of L.pts) { if (q[0] < xs0) xs0 = q[0]; if (q[0] > xs1) xs1 = q[0]; if (q[1] < ys0) ys0 = q[1]; if (q[1] > ys1) ys1 = q[1]; }
+  if (o.xRange) { xs0 = o.xRange[0]; xs1 = o.xRange[1]; } if (o.yRange) { ys0 = o.yRange[0]; ys1 = o.yRange[1]; }
+  if (!isFinite(xs0)) { xs0 = 0; xs1 = 1; ys0 = 0; ys1 = 1; }
+  if (xs1 === xs0) xs1 = xs0 + 1; if (ys1 === ys0) ys1 = ys0 + 1;
+  const px = (xs1 - xs0) * 0.04, py = (ys1 - ys0) * 0.06;
+  if (!o.xRange) { xs0 -= px; xs1 += px; } if (!o.yRange) { ys0 -= py; ys1 += py; }
+  const x = v => pl.x0 + (v - xs0) / (xs1 - xs0) * (pl.x1 - pl.x0), y = v => pl.y1 - (v - ys0) / (ys1 - ys0) * (pl.y1 - pl.y0);
+  axisY(svg, pl, y, niceTicks(ys0, ys1, 5), o.fmtY || tickFmt, o.yLabel);
+  if (o.xTime) {
+    const ticks = niceTicks(xs0, xs1, 5); // refine to day / hour boundaries
+    const span = xs1 - xs0, stepMs = span > 3 * 864e5 ? 864e5 : span > 12 * 36e5 ? 6 * 36e5 : 36e5;
+    const tt = []; for (let v = Math.ceil(xs0 / stepMs) * stepMs; v <= xs1; v += stepMs) tt.push(v);
+    axisX(svg, pl, x, tt.length > 12 ? tt.filter((_, i) => i % 2 === 0) : tt, v => { const d = new Date(v); return stepMs >= 864e5 ? fmtDay(v).slice(5) : pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + ' ' + pad2(d.getHours()) + 'h'; }, o.xLabel);
+  } else axisX(svg, pl, x, niceTicks(xs0, xs1, 6), o.fmtX || tickFmt, o.xLabel);
+  for (const L of o.lines || []) {
+    const d = L.pts.map((q, i) => (i ? 'L' : 'M') + x(q[0]).toFixed(1) + ',' + y(q[1]).toFixed(1)).join('');
+    svg.append(sv('path', { d, fill: 'none', stroke: L.color || P.ink, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    if (L.name) { const q = L.pts[L.pts.length - 1]; svg.append(sv('text', { x: Math.min(x(q[0]) - 4, pl.x1 - 2), y: y(q[1]) - 7, 'text-anchor': 'end', 'font-size': 11, fill: P.ink, 'font-family': FONT, text: L.name })); }
+  }
+  const layer = sv('g', {});
+  const pts = o.points, scr = new Float32Array(pts.length * 2);
+  const gidx = {}; o.groups.forEach((g, i) => gidx[g.key == null ? g.name : g.key] = i);
+  pts.forEach((p, i) => {
+    scr[2 * i] = x(p.x); scr[2 * i + 1] = y(p.y);
+    const gi = p.g, g = o.groups[gi] || o.groups[0];
+    layer.append(markShape(shaped ? (g.shape || SHAPES[gi % SHAPES.length]) : 'circle', scr[2 * i], scr[2 * i + 1], 3.6, g.color, true));
+  });
+  layer.setAttribute('opacity', pts.length > 600 ? 0.8 : 0.95);
+  svg.append(layer);
+  const ring = sv('circle', { r: 8, fill: 'none', stroke: P.ink, 'stroke-width': 2, display: 'none', 'pointer-events': 'none' });
+  const hit = sv('rect', { x: pl.x0, y: pl.y0, width: pl.x1 - pl.x0, height: pl.y1 - pl.y0, fill: 'transparent', style: o.onPick ? 'cursor:pointer' : '' });
+  svg.append(ring, hit);
+  let cur = -1;
+  const nearest = e => {
+    const r = svg.getBoundingClientRect(), mx = (e.clientX - r.left) * (f.w / r.width), my = (e.clientY - r.top) * (f.H / r.height);
+    let best = -1, bd = 22 * 22; for (let i = 0; i < pts.length; i++) { const dx = scr[2 * i] - mx, dy = scr[2 * i + 1] - my, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = i; } }
+    return best;
+  };
+  hit.addEventListener('pointermove', e => {
+    cur = nearest(e);
+    if (cur < 0) { ring.setAttribute('display', 'none'); tip.hide(); return; }
+    ring.setAttribute('cx', scr[2 * cur]); ring.setAttribute('cy', scr[2 * cur + 1]); ring.setAttribute('display', 'block');
+    const p = pts[cur], g = o.groups[p.g] || o.groups[0];
+    tip.show(e, p.label, [{ color: g.color, value: g.name, label: '' }, { value: (o.xTime ? fmtDT(p.x) : (o.fmtX || tickFmt)(+p.x.toPrecision(4))), label: o.xLabel || 'x' }, { value: (o.fmtY || tickFmt)(+p.y.toPrecision(4)), label: o.yLabel || 'y' }].concat(p.extra || []));
+  });
+  hit.addEventListener('pointerleave', () => { ring.setAttribute('display', 'none'); tip.hide(); });
+  if (o.onPick) hit.addEventListener('click', e => { const i = nearest(e); if (i >= 0) o.onPick(pts[i].id); });
+  const headers = ['file', 'nhóm', o.xLabel || 'x', o.yLabel || 'y'];
+  const rows = pts.map(p => [p.label, (o.groups[p.g] || {}).name, o.xTime ? fmtDT(p.x) : +p.x.toPrecision(6), +p.y.toPrecision(6)]);
+  return { svg, table: { headers, rows } };
+}
+
+// ---------- bars (horizontal or vertical) ----------
+// o: {cats[{name,value,color}], horizontal, target, targetLabel, xLabel, valueFmt}
+function barChart(o) {
+  const horiz = o.horizontal !== false, n = o.cats.length;
+  const f = frame(Object.assign({}, o, { left: horiz ? leftFor(o.cats.map(c => c.name), 12) : 54, legend: null, h: o.h })); const { svg, plot: pl } = f;
+  const vmax = Math.max(1, ...o.cats.map(c => c.value), o.target || 0) * 1.12, vt = niceTicks(0, vmax, 4), VM = vt[vt.length - 1] || vmax;
+  const vf = o.valueFmt || fmtInt;
+  const tipRows = c => [{ color: c.color, value: vf(c.value), label: o.xLabel || '' }].concat(c.extra || []);
+  if (horiz) {
+    const sx = v => pl.x0 + v / VM * (pl.x1 - pl.x0), slot = (pl.y1 - pl.y0) / n, bh = Math.min(24, slot - 6);
+    axisX(svg, pl, sx, vt, tickFmt, o.xLabel);
+    o.cats.forEach((c, i) => {
+      const cy = pl.y0 + slot * (i + 0.5), x1 = sx(c.value), r = Math.min(4, bh / 2);
+      svg.append(sv('text', { x: pl.x0 - 8, y: cy + 4, 'text-anchor': 'end', 'font-size': 12, fill: P.ink, 'font-family': FONT, text: c.name }));
+      if (c.value > 0) svg.append(sv('path', { d: `M${pl.x0},${cy - bh / 2}L${x1 - r},${cy - bh / 2}Q${x1},${cy - bh / 2} ${x1},${cy - bh / 2 + r}L${x1},${cy + bh / 2 - r}Q${x1},${cy + bh / 2} ${x1 - r},${cy + bh / 2}L${pl.x0},${cy + bh / 2}Z`, fill: c.color }));
+      svg.append(sv('text', { x: x1 + 6, y: cy + 4, 'font-size': 12, 'font-weight': 600, fill: P.ink, 'font-family': FONT, text: vf(c.value) }));
+      const hit = sv('rect', { x: pl.x0, y: cy - slot / 2, width: pl.x1 - pl.x0, height: slot, fill: 'transparent' });
+      hit.addEventListener('pointermove', e => tip.show(e, c.name, tipRows(c))); hit.addEventListener('pointerleave', () => tip.hide()); svg.append(hit);
+    });
+    if (o.target) { const tx = sx(o.target); svg.append(sv('line', { x1: tx, x2: tx, y1: pl.y0, y2: pl.y1, stroke: P.ink, 'stroke-width': 2 }), sv('text', { x: tx - 4, y: pl.y0 + 10, 'text-anchor': 'end', 'font-size': 11, fill: P.ink, 'font-family': FONT, text: o.targetLabel || 'mục tiêu' })); }
+  } else {
+    const sy = v => pl.y1 - v / VM * (pl.y1 - pl.y0), slot = (pl.x1 - pl.x0) / n, bw = Math.min(24, slot - 3);
+    axisY(svg, pl, sy, vt, tickFmt, o.yLabel);
+    svg.append(sv('line', { x1: pl.x0, x2: pl.x1, y1: pl.y1, y2: pl.y1, stroke: P.axis }));
+    const every = Math.max(1, Math.ceil(n / Math.floor((pl.x1 - pl.x0) / 46)));
+    o.cats.forEach((c, i) => {
+      const cx = pl.x0 + slot * (i + 0.5), y0 = sy(c.value), r = Math.min(4, bw / 2);
+      if (c.value > 0) svg.append(sv('path', { d: `M${cx - bw / 2},${pl.y1}L${cx - bw / 2},${y0 + r}Q${cx - bw / 2},${y0} ${cx - bw / 2 + r},${y0}L${cx + bw / 2 - r},${y0}Q${cx + bw / 2},${y0} ${cx + bw / 2},${y0 + r}L${cx + bw / 2},${pl.y1}Z`, fill: c.color }));
+      if (i % every === 0) svg.append(sv('text', { x: cx, y: pl.y1 + 15, 'text-anchor': 'middle', 'font-size': 10, fill: P.ink2, 'font-family': FONT, text: c.name }));
+      const hit = sv('rect', { x: cx - slot / 2, y: pl.y0, width: slot, height: pl.y1 - pl.y0, fill: 'transparent' });
+      hit.addEventListener('pointermove', e => tip.show(e, c.name, tipRows(c))); hit.addEventListener('pointerleave', () => tip.hide()); svg.append(hit);
+    });
+    if (o.xLabel) svg.append(sv('text', { x: (pl.x0 + pl.x1) / 2, y: pl.y1 + 32, 'text-anchor': 'middle', 'font-size': 12, fill: P.ink2, 'font-family': FONT, text: o.xLabel }));
+  }
+  return { svg, table: { headers: ['nhóm', o.yLabel || o.xLabel || 'giá trị'], rows: o.cats.map(c => [c.name, +(+c.value).toPrecision(6)]) } };
+}
+
+// ---------- horizontal box plots ----------
+// o: {groups[{name,color,vals[]}], xLabel,fmtX}
+function boxChart(o) {
+  const f = frame(Object.assign({}, o, { left: leftFor(o.groups.map(g => g.name + ' (trống)'), 12), legend: null })); const { svg, plot: pl } = f;
+  const st = o.groups.map(g => { const s = Float64Array.from(g.vals).sort(); const q = p => { if (!s.length) return NaN; const k = (s.length - 1) * p, lo = Math.floor(k), hi = Math.ceil(k); return s[lo] + (s[hi] - s[lo]) * (k - lo); }; return { g, n: s.length, p5: q(.05), p25: q(.25), p50: q(.5), p75: q(.75), p95: q(.95) }; });
+  let lo = Infinity, hi = -Infinity; for (const s of st) if (s.n) { lo = Math.min(lo, s.p5); hi = Math.max(hi, s.p95); }
+  if (!isFinite(lo)) { lo = 0; hi = 1; } lo = Math.min(0, lo); const tk = niceTicks(lo, hi * 1.05, 5), x0 = Math.min(lo, tk[0]), x1 = Math.max(hi * 1.03, tk[tk.length - 1]);
+  const sx = v => pl.x0 + (v - x0) / (x1 - x0) * (pl.x1 - pl.x0), slot = (pl.y1 - pl.y0) / Math.max(1, st.length), bh = Math.min(22, slot - 8);
+  axisX(svg, pl, sx, tk, o.fmtX || tickFmt, o.xLabel);
+  st.forEach((s, i) => {
+    const cy = pl.y0 + slot * (i + 0.5);
+    svg.append(sv('text', { x: pl.x0 - 8, y: cy + 4, 'text-anchor': 'end', 'font-size': 12, fill: P.ink, 'font-family': FONT, text: s.g.name + (s.n ? '' : ' (trống)') }));
+    if (!s.n) return;
+    svg.append(sv('line', { x1: sx(s.p5), x2: sx(s.p95), y1: cy, y2: cy, stroke: s.g.color, 'stroke-width': 2, 'stroke-linecap': 'round' }));
+    svg.append(sv('rect', { x: sx(s.p25), y: cy - bh / 2, width: Math.max(2, sx(s.p75) - sx(s.p25)), height: bh, rx: 4, fill: s.g.color, opacity: 0.85 }));
+    svg.append(sv('line', { x1: sx(s.p50), x2: sx(s.p50), y1: cy - bh / 2 - 2, y2: cy + bh / 2 + 2, stroke: P.ink, 'stroke-width': 2 }));
+    const hit = sv('rect', { x: pl.x0, y: cy - slot / 2, width: pl.x1 - pl.x0, height: slot, fill: 'transparent' });
+    const ff = o.fmtX || (v => (+v.toPrecision(3)).toString());
+    hit.addEventListener('pointermove', e => tip.show(e, s.g.name + ' (n=' + s.n + ')', [{ color: s.g.color, value: ff(s.p50), label: 'trung vị' }, { value: ff(s.p25) + ' – ' + ff(s.p75), label: 'P25–P75' }, { value: ff(s.p5) + ' – ' + ff(s.p95), label: 'P5–P95' }]));
+    hit.addEventListener('pointerleave', () => tip.hide()); svg.append(hit);
+  });
+  return { svg, table: { headers: ['nhóm', 'n', 'P5', 'P25', 'P50', 'P75', 'P95'], rows: st.map(s => [s.g.name, s.n, ...[s.p5, s.p25, s.p50, s.p75, s.p95].map(v => +v.toPrecision(5))]) } };
+}
+
+// ---------- correlation matrix ----------
+// o: {labels[], m[][] , rowLabels?}
+function corrChart(o) {
+  const n = o.labels.length, f = frame(Object.assign({}, o, { left: 110, right: 16, legend: null, bottom: 100 })); const { svg, plot: pl } = f;
+  const cw = (pl.x1 - pl.x0) / n, ch = (pl.y1 - pl.y0) / n;
+  for (let i = 0; i < n; i++) {
+    svg.append(sv('text', { x: pl.x0 - 8, y: pl.y0 + ch * (i + 0.5) + 4, 'text-anchor': 'end', 'font-size': 11, fill: P.ink, 'font-family': FONT, text: o.labels[i] }));
+    const lx = pl.x0 + cw * (i + 0.5), ly = pl.y1 + 10;
+    svg.append(sv('text', { x: lx, y: ly, 'font-size': 11, fill: P.ink, 'font-family': FONT, 'text-anchor': 'end', transform: `rotate(-45 ${lx} ${ly})`, text: o.labels[i] }));
+    for (let j = 0; j < n; j++) {
+      const r = o.m[i][j], bg = isFinite(r) ? divColor(r) : P.surface;
+      const c = sv('rect', { x: pl.x0 + cw * j + 1, y: pl.y0 + ch * i + 1, width: cw - 2, height: ch - 2, rx: 2, fill: bg });
+      c.addEventListener('pointermove', e => tip.show(e, o.labels[i] + ' × ' + o.labels[j], [{ value: fmt(r, 2), label: 'hệ số tương quan hạng (Spearman)' }])); c.addEventListener('pointerleave', () => tip.hide());
+      svg.append(c);
+      if (cw > 24) svg.append(sv('text', { x: pl.x0 + cw * (j + 0.5), y: pl.y0 + ch * (i + 0.5) + 4, 'text-anchor': 'middle', 'font-size': 10, fill: inkOn(bg), 'font-family': FONT, 'pointer-events': 'none', text: isFinite(r) ? r.toFixed(2) : '–' }));
+    }
+  }
+  return { svg, table: { headers: ['', ...o.labels], rows: o.labels.map((l, i) => [l, ...o.m[i].map(v => +(+v).toFixed(3))]) } };
+}
+
+// ---------- line chart (file preview) ----------
+// o: {series[{name,color,xs,ys}], shade[[x0,x1,label]], xLabel,yLabel}
+function lineChart(o) {
+  const f = frame(Object.assign({}, o, { legend: o.series.length >= 2 ? o.series.map(s => ({ name: s.name, color: s.color })) : null, bottom: 34 })); const { svg, plot: pl } = f;
+  let xa = Infinity, xb = -Infinity, ya = Infinity, yb = -Infinity;
+  for (const s of o.series) for (let i = 0; i < s.xs.length; i++) { const X = s.xs[i], Y = s.ys[i]; if (X < xa) xa = X; if (X > xb) xb = X; if (isFinite(Y)) { if (Y < ya) ya = Y; if (Y > yb) yb = Y; } }
+  if (!isFinite(ya)) { ya = 0; yb = 1; } if (yb === ya) yb = ya + 1; const pyv = (yb - ya) * 0.06; ya -= pyv; yb += pyv;
+  const x = v => pl.x0 + (v - xa) / (xb - xa) * (pl.x1 - pl.x0), y = v => pl.y1 - (v - ya) / (yb - ya) * (pl.y1 - pl.y0);
+  axisY(svg, pl, y, niceTicks(ya, yb, 4), tickFmt, o.yLabel); axisX(svg, pl, x, niceTicks(xa, xb, 8), tickFmt, o.xLabel);
+  for (const sh of o.shade || []) svg.append(sv('rect', { x: x(sh[0]), y: pl.y0, width: Math.max(1, x(sh[1]) - x(sh[0])), height: pl.y1 - pl.y0, fill: P.series[0], opacity: 0.07 }));
+  for (const s of o.series) {
+    const step = Math.max(1, Math.floor(s.xs.length / CFG.PREVIEW_MAX_POINTS)); let d = '';
+    for (let i = 0; i < s.xs.length; i += step) d += (d ? 'L' : 'M') + x(s.xs[i]).toFixed(1) + ',' + y(s.ys[i]).toFixed(1);
+    svg.append(sv('path', { d, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+  }
+  const cross = sv('line', { y1: pl.y0, y2: pl.y1, stroke: P.ink2, 'stroke-width': 1, display: 'none' });
+  const hit = sv('rect', { x: pl.x0, y: pl.y0, width: pl.x1 - pl.x0, height: pl.y1 - pl.y0, fill: 'transparent' });
+  svg.append(cross, hit);
+  hit.addEventListener('pointermove', e => {
+    const r = svg.getBoundingClientRect(), mx = (e.clientX - r.left) * (f.w / r.width), tv = xa + (mx - pl.x0) / (pl.x1 - pl.x0) * (xb - xa);
+    cross.setAttribute('x1', mx); cross.setAttribute('x2', mx); cross.setAttribute('display', 'block');
+    const rows = o.series.map(s => { let lo = 0, hi = s.xs.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (s.xs[m] < tv) lo = m; else hi = m; } const i = (tv - s.xs[lo] < s.xs[hi] - tv) ? lo : hi; return { color: s.color, value: fmt(s.ys[i], 3), label: s.name }; });
+    tip.show(e, 't = ' + fmt(tv, 1) + ' s', rows);
+  });
+  hit.addEventListener('pointerleave', () => { cross.setAttribute('display', 'none'); tip.hide(); });
+  return { svg, table: null };
+}
+
+// ===== APPLICATION: state, statistics, cards, rules, table, I/O, actions =====
+const TYPE_NAMES = { 1: 'Circle', 2: 'Figure8', 3: 'Rect', 4: 'Line', 5: 'Helix', 6: 'MultiHarmonic' };
+const METRICS = [
+  { key: 'speed_p95', label: 'Vận tốc ngang P95', unit: 'm/s' }, { key: 'speed_max', label: 'Vận tốc ngang cực đại', unit: 'm/s' },
+  { key: 'acc_h_p99', label: 'Gia tốc ngang P99', unit: 'm/s²' }, { key: 'swing_rms', label: 'Lắc tải RMS', unit: '°' },
+  { key: 'swing_max', label: 'Lắc tải cực đại', unit: '°' }, { key: 'tilt_max', label: 'Nghiêng thân cực đại', unit: '°' },
+  { key: 'err_roll_rms', label: 'Sai số bám roll RMS', unit: '°' }, { key: 'err_pitch_rms', label: 'Sai số bám pitch RMS', unit: '°' },
+  { key: 'rate_q_hf_rms', label: 'Rung HF pitch-rate (3-8 Hz)', unit: 'rad/s' }, { key: 'rate_p_hf_rms', label: 'Rung HF roll-rate (3-8 Hz)', unit: 'rad/s' },
+  { key: 'tau_p99', label: '|τxy| P99', unit: 'N·m' }, { key: 'u1_resid', label: 'Lực nâng - (mq+mp)g', unit: 'N' },
+  { key: 'f_swing', label: 'Tần số lắc chủ đạo', unit: 'Hz' }, { key: 'dur', label: 'Thời lượng file', unit: 's' }, { key: 'alt_median', label: 'Độ cao bay trung vị', unit: 'm' },
+  { key: 'swing_zero_frac', label: 'Tỉ lệ mẫu có α = β = 0', unit: '' }, { key: 'swing_range_deg', label: 'Biên độ dao động nhãn lắc (đỉnh-đỉnh)', unit: '°' },
+  { key: 'tilt_p95', label: 'Nghiêng thân P95', unit: '°' }, { key: 'swing_p95', label: 'Lắc tải P95', unit: '°' }, { key: 'ecc', label: 'Độ lệch tâm √(lx²+ly²)', unit: 'm' }
+];
+const metricLabel = k => { const m = METRICS.find(x => x.key === k); return m ? m.label + ' (' + m.unit + ')' : k; };
+const HIST_LABEL = { speed: ['Vận tốc ngang', 'm/s'], swing: ['Biên độ lắc tải √(α²+β²)', '°'], acc: ['Gia tốc ngang', 'm/s²'], tilt: ['Nghiêng thân', '°'], tau: ['Mô-men điều khiển |τxy|', 'N·m'] };
+
+const S = {
+  entries: [], roots: [], nextId: 1,
+  rules: CFG.RULES.map(r => Object.assign({}, r)),
+  robust: { on: false, thr: CFG.ROBUST_Z.thr }, timeRule: { on: false, from: '', to: '' },
+  expected: JSON.parse(JSON.stringify(CFG.EXPECTED)),
+  f: { types: new Set(), sources: new Set(), scope: 'core', colorBy: 'type', hideFlagged: false, ylog: false, boxMetric: 'speed_p95', driftMetric: 'rate_q_hf_rms' },
+  tbl: { key: 'ts_ms', dir: -1, text: '', onlyFlagged: false, shown: CFG.TABLE_PAGE },
+  sel: new Set(), loading: null, cancel: false, nWorkers: CFG.WORKERS_DEFAULT, tableOpen: {}
+};
+const CORE = new Function('CFG', $('#core-src').textContent)(CFG);
+
+// ---------- statistics ----------
+function ksUniform(vals, lo, hi) {
+  const n = vals.length; if (n < 5) return { n, D: NaN, p: NaN, out: 0 };
+  const s = Float64Array.from(vals).sort(); let D = 0, out = 0;
+  for (let i = 0; i < n; i++) {
+    const F = Math.max(0, Math.min(1, (s[i] - lo) / (hi - lo))); if (s[i] < lo || s[i] > hi) out++;
+    D = Math.max(D, Math.abs((i + 1) / n - F), Math.abs(F - i / n));
+  }
+  const lam = (Math.sqrt(n) + 0.12 + 0.11 / Math.sqrt(n)) * D; let p = 0;
+  for (let j = 1; j <= 100; j++) p += 2 * (j % 2 ? 1 : -1) * Math.exp(-2 * j * j * lam * lam);
+  return { n, D, p: Math.max(0, Math.min(1, p)), out };
+}
+function ranks(a) {
+  const idx = a.map((v, i) => i).sort((i, j) => a[i] - a[j]), r = new Array(a.length);
+  for (let i = 0; i < idx.length;) { let j = i; while (j + 1 < idx.length && a[idx[j + 1]] === a[idx[i]]) j++; const rk = (i + j) / 2 + 1; for (let k = i; k <= j; k++) r[idx[k]] = rk; i = j + 1; }
+  return r;
+}
+function spearman(x, y) {
+  const n = x.length; if (n < 5) return NaN;
+  const a = ranks(x), b = ranks(y), ma = a.reduce((s, v) => s + v, 0) / n, mb = b.reduce((s, v) => s + v, 0) / n;
+  let sab = 0, saa = 0, sbb = 0; for (let i = 0; i < n; i++) { sab += (a[i] - ma) * (b[i] - mb); saa += (a[i] - ma) ** 2; sbb += (b[i] - mb) ** 2; }
+  return sab / Math.sqrt(saa * sbb);
+}
+const medianArr = a => { if (!a.length) return NaN; const s = Float64Array.from(a).sort(); const m = (s.length - 1) / 2; return (s[Math.floor(m)] + s[Math.ceil(m)]) / 2; };
+const statusOfP = p => !isFinite(p) ? 'na' : p < CFG.VERDICT.ksBad ? 'bad' : p < CFG.VERDICT.ksWarn ? 'warn' : 'ok';
+const STATUS = { ok: ['✓', 'Cân bằng', 'good'], warn: ['!', 'Hơi lệch', 'warn'], bad: ['✕', 'Lệch', 'bad'], na: ['–', 'Chưa đủ dữ liệu', 'ink2'] };
+
+// ---------- entries, flags, filters ----------
+const valid = e => e.sum && !e.sum.error;
+function ruleHit(v, r) { if (v == null || !isFinite(v)) return false; return r.op === 'gt' ? v > r.thr : r.op === 'lt' ? v < r.thr : Math.abs(v) > r.thr; }
+function recomputeFlags() {
+  // robust z-score statistics per trajectory type
+  const rz = {};
+  if (S.robust.on) {
+    const byT = {}; for (const e of S.entries) if (valid(e)) (byT[e.sum.ob_type] = byT[e.sum.ob_type] || []).push(e);
+    for (const t in byT) { rz[t] = {}; for (const k of CFG.ROBUST_Z.keys) { const v = byT[t].map(e => e.sum[k]).filter(isFinite), m = medianArr(v), mad = medianArr(v.map(x => Math.abs(x - m))); rz[t][k] = { m, s: 1.4826 * mad || 1e-9 }; } }
+  }
+  const tf = S.timeRule.from ? new Date(S.timeRule.from).getTime() : -Infinity, tt = S.timeRule.to ? new Date(S.timeRule.to).getTime() : Infinity;
+  for (const e of S.entries) {
+    const fl = [];
+    if (!valid(e)) { fl.push('err'); e.flags = fl; continue; }
+    const s = e.sum;
+    if (s.ecc == null) s.ecc = Math.hypot(s.true_lx, s.true_ly);        // derived: hook offset magnitude, used by the merge axes
+    for (const r of S.rules) if (r.on && ruleHit(s[r.key], r)) fl.push(r.id);
+    if (S.robust.on && rz[s.ob_type]) for (const k of CFG.ROBUST_Z.keys) { const z = Math.abs((s[k] - rz[s.ob_type][k].m) / rz[s.ob_type][k].s); if (z > S.robust.thr) { fl.push('rz'); break; } }
+    if (S.timeRule.on && s.ts_ms >= tf && s.ts_ms <= tt) fl.push('time');
+    e.flags = fl;
+  }
+}
+function visible() {
+  return S.entries.filter(e => valid(e) && S.f.types.has(e.sum.ob_type) && S.f.sources.has(e.root) && !(S.f.hideFlagged && e.flags.length));
+}
+const sources = () => Array.from(new Set(S.entries.map(e => e.root)));
+const typesPresent = () => Array.from(new Set(S.entries.filter(valid).map(e => e.sum.ob_type))).sort((a, b) => a - b);
+// groups are built from ALL loaded entries so colours stay with the entity when filters change
+function groupSpec() {
+  const all = S.entries.filter(valid), by = S.f.colorBy; let keys, name, keyOf;
+  if (by === 'type') { keys = typesPresent(); name = k => k + ' ' + (TYPE_NAMES[k] || ''); keyOf = e => e.sum.ob_type; }
+  else if (by === 'source') { keys = sources(); name = k => k; keyOf = e => e.root; }
+  else if (by === 'date') { keys = Array.from(new Set(all.map(e => fmtDay(e.sum.ts_ms)))).sort(); name = k => k; keyOf = e => fmtDay(e.sum.ts_ms); }
+  else { keys = ['ok', 'flag']; name = k => k === 'ok' ? 'Bình thường' : 'Gắn cờ'; keyOf = e => e.flags.length ? 'flag' : 'ok'; }
+  const MAXG = P.series.length - 1;
+  const groups = keys.map((k, i) => ({ key: k, name: name(k), color: by === 'flag' ? (k === 'flag' ? P.bad : P.series[0]) : (i < MAXG + 1 && keys.length <= P.series.length ? P.series[i] : P.series[Math.min(i, MAXG - 1)]) }));
+  if (by === 'date' && keys.length > P.series.length) { const keep = keys.slice(-(P.series.length - 1)); groups.length = 0; keep.forEach((k, i) => groups.push({ key: k, name: name(k), color: P.series[i] })); groups.push({ key: '__other', name: 'Khác', color: P.other }); }
+  const idx = {}; groups.forEach((g, i) => idx[g.key] = i);
+  return { groups, gi: e => { const k = keyOf(e); return k in idx ? idx[k] : (idx.__other != null ? idx.__other : 0); } };
+}
+
+// ---------- chart builders ----------
+function valuesBy(vis, gs, key) { const out = gs.groups.map(() => []); for (const e of vis) { const v = e.sum[key]; if (isFinite(v)) out[gs.gi(e)].push(v); } return out; }
+function paramHist(key, label, unit, rng, w, plain, ents) {
+  const vis = ents || visible(), gs = groupSpec(), per = valuesBy(vis, gs, key), all = per.flat();
+  const lo0 = rng[0], hi0 = rng[1]; let lo = lo0, hi = hi0; for (const v of all) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  const nb = CFG.PARAM_BINS, edges = Array.from({ length: nb + 1 }, (_, i) => lo + (hi - lo) * i / nb);
+  const groups = gs.groups.map((g, gi) => { const c = new Array(nb).fill(0); for (const v of per[gi]) { c[Math.min(nb - 1, Math.max(0, Math.floor((v - lo) / (hi - lo) * nb)))]++; } return { name: g.name, color: g.color, counts: c }; }).filter((g, i) => per[i].length);
+  const ks = ksUniform(all, lo0, hi0), st = statusOfP(ks.p);
+  const expectedPerBin = all.length * ((hi - lo) / nb) / (hi0 - lo0);
+  const cap = plain ? `n = ${all.length} file. Không có phân bố mục tiêu cho đại lượng này, chỉ để quan sát.` : isFinite(ks.D) ? `Kiểm định Kolmogorov–Smirnov so với phân bố đều trên [${lo0}, ${hi0}]: D = ${ks.D.toFixed(3)}, p = ${ks.p < 0.001 ? '<0.001' : ks.p.toFixed(3)} → ${STATUS[st][1].toLowerCase()}. n = ${ks.n} file${ks.out ? ', ' + ks.out + ' file nằm ngoài khoảng kỳ vọng' : ''}.` : 'Chưa đủ dữ liệu.';
+  return histChart({ w, h: 300, title: label, subtitle: 'Phân bố theo file (mỗi file tính một lần)', caption: cap, edges, groups, xLabel: label.split(' (')[0] + ' (' + unit + ')', yLabel: 'Số file', ref: plain ? null : expectedPerBin, refFrom: lo0, refTo: hi0, fmtX: v => +v.toPrecision(3), unit: 'file' });
+}
+function sampleHist(hk, w) {
+  const vis = visible(), gs = groupSpec(), spec = CFG.HIST[hk], nb = spec.bins, scope = S.f.scope;
+  const edges = Array.from({ length: nb + 1 }, (_, i) => spec.max * i / nb);
+  const groups = gs.groups.map(g => ({ name: g.name, color: g.color, counts: new Array(nb).fill(0), any: false }));
+  let total = 0, over = 0, thr = hk === 'speed' ? CFG.VERDICT.fastSpeed : null;
+  for (const e of vis) { const c = e.sum.hist[scope][hk], g = groups[gs.gi(e)]; g.any = true; for (let i = 0; i < nb; i++) { g.counts[i] += c[i]; total += c[i]; if (thr != null && edges[i] >= thr) over += c[i]; } }
+  const cap = (scope === 'core' ? 'Chỉ đoạn đã lên độ cao (loại cất/hạ cánh). ' : 'Toàn bộ file kể cả cất/hạ cánh. ') + `Tổng ${fmtInt(total)} mẫu ≈ ${(total / 125 / 3600).toFixed(2)} giờ bay.` +
+    (thr != null && total ? ` Mẫu có tốc độ ≥ ${thr} m/s: ${(100 * over / total).toFixed(1)} %.` : '') + (hk === 'swing' && scope === 'all' ? ' Đỉnh ~60–85° là pha cất cánh khi tải còn ở mặt đất.' : '') + ' Cột cuối gộp mọi giá trị vượt trục.';
+  const [lab, unit] = HIST_LABEL[hk];
+  return histChart({ w, h: 300, title: lab, subtitle: 'Phân bố theo mẫu (125 Hz), mỗi mẫu tính một lần', caption: cap, edges, groups: groups.filter(g => g.any), xLabel: lab + ' (' + unit + ')', yLabel: 'Số mẫu', ylog: S.f.ylog, fmtX: v => +v.toPrecision(3), unit: 'mẫu' });
+}
+function heat2d(xKey, yKey, xr, yr, xl, yl, w, title, ents) {
+  const vis = ents || visible(), n = CFG.HEAT_PARAM_BINS, grid = Array.from({ length: n }, () => new Array(n).fill(0));
+  for (const e of vis) { const x = e.sum[xKey], y = e.sum[yKey]; if (!isFinite(x) || !isFinite(y)) continue; const i = Math.max(0, Math.min(n - 1, Math.floor((x - xr[0]) / (xr[1] - xr[0]) * n))), j = Math.max(0, Math.min(n - 1, Math.floor((y - yr[0]) / (yr[1] - yr[0]) * n))); grid[j][i]++; }
+  let empty = 0, low = 0; const exp = vis.length / (n * n); for (const r of grid) for (const v of r) { if (!v) empty++; if (v < 0.25 * exp) low++; }
+  const ed = r => Array.from({ length: n + 1 }, (_, i) => r[0] + (r[1] - r[0]) * i / n);
+  return heatChart({ w, h: 340, title, subtitle: 'Số file trong mỗi ô tổ hợp (kỳ vọng đều ≈ ' + exp.toFixed(1) + ' file/ô)', caption: `Ô trống: ${empty}/${n * n}; ô thấp hơn 25 % kỳ vọng: ${low}/${n * n}. Ô trống nghĩa là chưa có file nào cho tổ hợp đó.`, xEdges: ed(xr), yEdges: ed(yr), grid, xLabel: xl, yLabel: yl, fmtX: v => +v.toPrecision(3), fmtY: v => +v.toPrecision(3) });
+}
+function speedSwingHeat(w) {
+  const vis = visible(), H = CFG.HEAT, scope = S.f.scope, grid = Array.from({ length: H.ybins }, () => new Array(H.xbins).fill(0));
+  let tot = 0, fastCalm = 0, fastAll = 0;
+  const xe = Array.from({ length: H.xbins + 1 }, (_, i) => H.xmax * i / H.xbins), ye = Array.from({ length: H.ybins + 1 }, (_, i) => H.ymax * i / H.ybins);
+  for (const e of vis) { const c = e.sum.hist[scope].heat; for (let j = 0; j < H.ybins; j++) for (let i = 0; i < H.xbins; i++) { const v = c[j * H.xbins + i]; grid[j][i] += v; tot += v; if (xe[i] >= CFG.VERDICT.fastSpeed) { fastAll += v; if (ye[j + 1] <= 10) fastCalm += v; } } }
+  return heatChart({ w, h: 340, title: 'Mật độ mẫu: vận tốc × biên độ lắc', subtitle: 'Vùng "bay nhanh mà tải ổn định" cần có dữ liệu để TCN không học đường tắt tốc độ → lắc', caption: `Trong ${fmtInt(fastAll)} mẫu có tốc độ ≥ ${CFG.VERDICT.fastSpeed} m/s, chỉ ${fastAll ? (100 * fastCalm / fastAll).toFixed(1) : 0} % có lắc ≤ 10°. Màu theo thang log. Ô trống = chưa có mẫu; cột cuối/hàng cuối gộp giá trị vượt trục.`, xEdges: xe, yEdges: ye, grid, log: true, xLabel: 'Vận tốc ngang (m/s)', yLabel: 'Biên độ lắc (°)', countLabel: 'mẫu', fmtX: v => +v.toFixed(2), fmtY: v => +v.toFixed(0) });
+}
+function ptsOf(vis, gs, xk, yk, extra) {
+  const out = []; for (const e of vis) { const x = typeof xk === 'function' ? xk(e) : e.sum[xk], y = typeof yk === 'function' ? yk(e) : e.sum[yk]; if (isFinite(x) && isFinite(y)) out.push({ x, y, g: gs.gi(e), label: e.name, id: e.id, extra: extra ? extra(e) : null }); }
+  if (out.length > CFG.SCATTER_MAX_POINTS) { const step = out.length / CFG.SCATTER_MAX_POINTS; return out.filter((_, i) => Math.floor(i % step) === 0); }
+  return out;
+}
+const pickPreview = id => openPreview(id);
+
+// ---------- card registry ----------
+const CARDS = [];
+function card(id, sec, build, opts) { CARDS.push(Object.assign({ id, sec, build }, opts || {})); }
+function selectCtrl(options, get, set) { const s = h('select', { class: 'sel', 'aria-label': 'chọn chỉ số' }, options.map(o => h('option', { value: o.key, text: o.label + ' (' + o.unit + ')' }))); s.value = get(); s.addEventListener('change', () => { set(s.value); renderAll(); }); return s; }
+
+function defineCards() {
+  // --- parameters ---
+  card('type_count', 'params', w => {
+    const vis = visible(), gs = { groups: typesPresent().map(t => ({ key: t, name: t + ' ' + (TYPE_NAMES[t] || ''), color: P.series[(t - 1) % P.series.length] })) };
+    const nsrc = Math.max(1, Array.from(S.f.sources).length), tg = S.expected.targetPerType * nsrc;
+    const cats = gs.groups.map(g => { const es = vis.filter(e => e.sum.ob_type === g.key); return { name: g.name, value: es.length, color: g.color, extra: [{ value: (es.reduce((s, e) => s + e.sum.dur, 0) / 3600).toFixed(2), label: 'giờ bay (tổng)' }] }; });
+    const cn = cats.map(c => c.value), mx = Math.max(...cn, 0), mn = Math.min(...cn, Infinity), ratio = mn > 0 ? mx / mn : Infinity;
+    const st = !cats.length ? 'na' : ratio >= CFG.VERDICT.typeRatioBad ? 'bad' : ratio >= CFG.VERDICT.typeRatioWarn ? 'warn' : 'ok';
+    return barChart({ w, h: 300, title: 'Số file theo loại quỹ đạo', subtitle: 'So với mục tiêu ' + tg + ' file/loại', caption: `Tỉ lệ loại nhiều nhất / ít nhất = ${isFinite(ratio) ? ratio.toFixed(2) : '∞'} → ${STATUS[st][1].toLowerCase()}.`, cats, target: tg, targetLabel: 'mục tiêu ' + tg, xLabel: 'Số file' });
+  });
+  card('h_mp', 'params', w => paramHist('true_mp', 'Khối lượng tải m_p (kg)', 'kg', S.expected.mp, w));
+  card('h_L', 'params', w => paramHist('true_l', 'Chiều dài dây L (m)', 'm', S.expected.L, w));
+  card('h_lx', 'params', w => paramHist('true_lx', 'Lệch tâm l_x (m)', 'm', S.expected.lx, w));
+  card('h_ly', 'params', w => paramHist('true_ly', 'Lệch tâm l_y (m)', 'm', S.expected.ly, w));
+  card('heat_mpL', 'params', w => heat2d('true_mp', 'true_l', S.expected.mp, S.expected.L, 'Khối lượng m_p (kg)', 'Chiều dài L (m)', w, 'Độ phủ tổ hợp m_p × L'));
+  card('heat_lxly', 'params', w => heat2d('true_lx', 'true_ly', S.expected.lx, S.expected.ly, 'Lệch tâm l_x (m)', 'Lệch tâm l_y (m)', w, 'Độ phủ tổ hợp l_x × l_y'));
+  card('corr', 'params', w => {
+    const vis = visible(), ks = ['true_mp', 'true_l', 'true_lx', 'true_ly', 'speed_p95', 'swing_rms', 'tilt_max', 'err_roll_rms', 'rate_q_hf_rms', 'tau_p99'];
+    const lab = ['m_p', 'L', 'l_x', 'l_y', 'Vận tốc P95', 'Lắc RMS', 'Nghiêng max', 'Sai số roll', 'Rung HF pitch', '|τ| P99'];
+    const col = ks.map(k => vis.map(e => e.sum[k])), m = ks.map((_, i) => ks.map((__, j) => i === j ? 1 : spearman(col[i], col[j])));
+    return corrChart({ w, h: 480, title: 'Tương quan hạng giữa tham số và đặc trưng động học', subtitle: 'Spearman, tính trên các file đang hiển thị', caption: 'Các tham số lấy ngẫu nhiên độc lập (m_p, L, l_x, l_y) nên mong đợi tương quan ≈ 0 với nhau; tương quan mạnh với vận tốc/lắc cho biết yếu tố gây nhiễu.', labels: lab, m });
+  }, { wide: true });
+  // --- regime ---
+  for (const hk of ['speed', 'swing', 'acc', 'tilt', 'tau']) card('s_' + hk, 'regime', w => sampleHist(hk, w));
+  card('heat_ss', 'regime', w => speedSwingHeat(w));
+  card('scat_ss', 'regime', w => {
+    const vis = visible(), gs = groupSpec(), r = spearman(vis.map(e => e.sum.speed_p95), vis.map(e => e.sum.swing_rms));
+    return scatterChart({ w, h: 340, title: 'Vận tốc P95 so với lắc tải RMS (mỗi chấm một file)', subtitle: 'Tương quan Spearman = ' + fmt(r, 2), caption: 'Nếu vận tốc và lắc đi cùng nhau, mô hình có thể học "đi nhanh → lắc nhiều" thay vì đo lắc thật. Bấm chấm để xem file.', points: ptsOf(vis, gs, 'speed_p95', 'swing_rms'), groups: gs.groups, xLabel: 'Vận tốc ngang P95 (m/s)', yLabel: 'Lắc RMS (°)', onPick: pickPreview });
+  });
+  card('box', 'regime', w => {
+    const vis = visible(), mk = S.f.boxMetric, groups = typesPresent().map(t => ({ name: t + ' ' + (TYPE_NAMES[t] || ''), color: P.series[(t - 1) % P.series.length], vals: vis.filter(e => e.sum.ob_type === t).map(e => e.sum[mk]).filter(isFinite) }));
+    return boxChart({ w, h: 330, title: metricLabel(mk) + ' theo loại quỹ đạo', subtitle: 'Hộp P25–P75, vạch đậm = trung vị, râu P5–P95', caption: 'Các loại quỹ đạo khác nhau về chế độ chuyển động; chọn chỉ số khác ở hộp chọn phía trên.', groups, xLabel: metricLabel(mk) });
+  }, { ctrl: () => selectCtrl(METRICS, () => S.f.boxMetric, v => S.f.boxMetric = v) });
+  // --- physics ---
+  card('phys_f', 'physics', w => {
+    const vis = visible(), gs = groupSpec(), g = CFG.PHYS.G, curve = Array.from({ length: 30 }, (_, i) => { const L = 0.5 + 1.6 * i / 29; return [L, Math.sqrt(g / L) / (2 * Math.PI)]; });
+    return scatterChart({ w, h: 340, title: 'Tần số lắc chủ đạo so với chiều dài dây', subtitle: 'Kiểm tra vật lý: tải nhẹ/ngắn dao động nhanh hơn', caption: 'Đường tham chiếu là con lắc đơn f = √(g/L)/2π (chỉ để so sánh, không phải mô hình chính xác của thanh cứng). Lệch xa quy luật có thể là nhãn L sai hoặc mô phỏng bất thường.', points: ptsOf(vis, gs, 'true_l', 'f_swing'), groups: gs.groups, lines: [{ name: 'con lắc đơn', color: P.ink, pts: curve }], xLabel: 'L (m)', yLabel: 'f chủ đạo (Hz)', onPick: pickPreview });
+  });
+  card('phys_u', 'physics', w => {
+    const vis = visible(), gs = groupSpec(), g = CFG.PHYS.G, mq = CFG.PHYS.MQ_KG, line = [[0, (mq) * g], [0.85, (mq + 0.85) * g]];
+    return scatterChart({ w, h: 340, title: 'Lực nâng khi bay so với khối lượng tải', subtitle: 'Đường = (mq + mp)·g; chấm lệch xa là nhãn khối lượng nghi sai', caption: `Lực nâng trung vị trên đoạn đã lên độ cao, mq = ${mq} kg. Quy tắc "lực nâng không khớp" dùng chính sai lệch này.`, points: ptsOf(vis, gs, 'true_mp', 'u1_median'), groups: gs.groups, lines: [{ name: '(mq+mp)g', color: P.ink, pts: line }], xLabel: 'm_p (kg)', yLabel: 'Lực nâng trung vị (N)', onPick: pickPreview });
+  });
+  card('phys_mh', 'physics', w => {
+    const vis = visible(), gs = groupSpec();
+    return scatterChart({ w, h: 340, title: 'Khối lượng tải ước lượng (mp_hat) so với giá trị thật', subtitle: 'Chất lượng bộ ước lượng RLS trong dữ liệu', caption: 'Đường y = x là ước lượng hoàn hảo. mp_hat là đầu vào của TCN nên độ lệch hệ thống ở đây truyền thẳng vào mô hình.', points: ptsOf(vis, gs, 'true_mp', 'mp_hat_med'), groups: gs.groups, lines: [{ name: 'y = x', color: P.ink, pts: [[0, 0], [0.85, 0.85]] }], xLabel: 'm_p thật (kg)', yLabel: 'mp_hat trung vị (kg)', onPick: pickPreview });
+  });
+  card('h_dur', 'physics', w => paramHist('dur', 'Thời lượng file (s)', 's', [Math.floor(Math.min(...visible().map(e => e.sum.dur), 40) / 5) * 5, Math.ceil(Math.max(...visible().map(e => e.sum.dur), 80) / 5) * 5], w, true));
+  // --- quality ---
+  card('drift', 'quality', w => {
+    const vis = visible(), gs = groupSpec(), mk = S.f.driftMetric, pts = ptsOf(vis, gs, 'ts_ms', mk), buckets = {};
+    for (const e of vis) { const v = e.sum[mk]; if (!isFinite(v)) continue; const b = Math.floor(e.sum.ts_ms / 36e5); (buckets[b] = buckets[b] || []).push(v); }
+    const line = Object.keys(buckets).map(Number).sort((a, b) => a - b).filter(b => buckets[b].length >= 3).map(b => [(b + 0.5) * 36e5, medianArr(buckets[b])]);
+    return scatterChart({ w, h: 360, title: metricLabel(mk) + ' theo thời điểm thu', subtitle: 'Phát hiện trôi chất lượng theo thời gian; đường = trung vị mỗi giờ (≥ 3 file)', caption: 'Nếu đường trung vị đổi bậc tại một thời điểm, điều kiện thu thập đã đổi (phần cứng, cấu hình, hệ thống) chứ không phải do quỹ đạo.', points: pts, groups: gs.groups, lines: line.length > 1 ? [{ name: 'trung vị theo giờ', color: P.ink, pts: line }] : [], xTime: true, xLabel: 'Thời điểm thu (giờ máy)', yLabel: metricLabel(mk), onPick: pickPreview });
+  }, { wide: true, ctrl: () => selectCtrl(METRICS, () => S.f.driftMetric, v => S.f.driftMetric = v) });
+  card('flag_hour', 'quality', w => {
+    const vis = S.entries.filter(e => valid(e) && S.f.types.has(e.sum.ob_type) && S.f.sources.has(e.root)), b = {};
+    for (const e of vis) { const k = Math.floor(e.sum.ts_ms / 36e5); (b[k] = b[k] || { n: 0, f: 0 })[e.flags.length ? 'f' : 'n']++; if (e.flags.length) b[k].n++; }
+    const cats = Object.keys(b).map(Number).sort((x, y) => x - y).map(k => { const d = new Date(k * 36e5); return { name: pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + ' ' + pad2(d.getHours()) + 'h', value: 100 * b[k].f / b[k].n, color: b[k].f / b[k].n > 0.3 ? P.bad : P.series[0], extra: [{ value: b[k].f + '/' + b[k].n, label: 'file gắn cờ / tổng' }] }; });
+    return barChart({ w, h: 320, horizontal: false, title: 'Tỉ lệ file gắn cờ theo giờ thu thập', subtitle: 'Cột đỏ: hơn 30 % số file trong giờ đó bị gắn cờ', caption: 'Tính trên mọi file đã nạp (không phụ thuộc "Ẩn file gắn cờ"), theo giờ trong tên file.', cats, xLabel: 'Giờ thu thập', yLabel: '% file gắn cờ', valueFmt: v => v.toFixed(0) + ' %' });
+  }, { wide: true });
+  card('flag_rule', 'quality', w => {
+    const all = S.entries.filter(valid), cnt = {};
+    for (const e of all) for (const f of e.flags) cnt[f] = (cnt[f] || 0) + 1;
+    const lab = id => (S.rules.find(r => r.id === id) || { label: id === 'rz' ? 'Ngoại lai thống kê (robust z)' : id === 'time' ? 'Trong khung giờ nghi ngờ' : id }).label;
+    const sh = id => (S.rules.find(r => r.id === id) || {}).short || (id === 'rz' ? 'Ngoại lai thống kê' : id === 'time' ? 'Khung giờ nghi ngờ' : id === 'err' ? 'Lỗi đọc file' : id);
+    const cats = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).map(id => ({ name: sh(id), value: cnt[id], color: P.bad, extra: [{ value: lab(id), label: '' }] }));
+    return barChart({ w, h: Math.max(220, 60 + 30 * cats.length), title: 'Số file bị lỗi quy tắc gắn cờ', subtitle: 'Một file có thể vi phạm nhiều quy tắc', caption: 'Bấm "Chọn tất cả file gắn cờ" ở bảng bên dưới để gom chúng lại.', cats, xLabel: 'Số file' });
+  });
+  // --- merge (section 7): every card is built from the merged selection S.merge.result ---
+  const mEnts = () => S.merge.result ? S.merge.result.chosen.map(c => c.e) : [];
+  const mNone = (w, title) => { const f = frame({ w, h: 120, title, subtitle: 'Chưa có kết quả gộp: nạp ít nhất một thư mục và đặt vai trò nguồn ở bảng phía trên.', bottom: 10 }); return { svg: f.svg, table: null }; };
+  card('m_type', 'merge', w => {
+    const ents = mEnts(); if (!ents.length) return mNone(w, 'Số file theo loại quỹ đạo (sau gộp)');
+    const cats = typesPresent().map(t => ({ name: t + ' ' + (TYPE_NAMES[t] || ''), value: ents.filter(e => e.sum.ob_type === t).length, color: P.series[(t - 1) % P.series.length] }));
+    return barChart({ w, h: 300, title: 'Số file theo loại quỹ đạo (sau gộp)', subtitle: 'Chỉ các file đã chọn', caption: 'Mặc định trục "Loại quỹ đạo" muốn các loại cân bằng; chỉnh trọng số hoặc tỉ lệ đích ở bảng điều khiển.', cats, xLabel: 'Số file' });
+  });
+  const mh = (id, key, label, unit, rng, plain) => card(id, 'merge', w => mEnts().length ? paramHist(key, label + ' – sau gộp', unit, rng(), w, plain, mEnts()) : mNone(w, label + ' – sau gộp'));
+  mh('m_h_mp', 'true_mp', 'Khối lượng tải m_p (kg)', 'kg', () => S.expected.mp, false);
+  mh('m_h_L', 'true_l', 'Chiều dài dây L (m)', 'm', () => S.expected.L, false);
+  mh('m_h_ecc', 'ecc', 'Độ lệch tâm √(lx²+ly²) (m)', 'm', () => [0, 0.075], true);
+  mh('m_h_spd', 'speed_p95', 'Vận tốc ngang P95 (m/s)', 'm/s', () => [0, 3], true);
+  card('m_heat_mpL', 'merge', w => mEnts().length ? heat2d('true_mp', 'true_l', S.expected.mp, S.expected.L, 'Khối lượng m_p (kg)', 'Chiều dài L (m)', w, 'Độ phủ m_p × L – sau gộp', mEnts()) : mNone(w, 'Độ phủ m_p × L – sau gộp'));
+  card('m_heat_lxly', 'merge', w => mEnts().length ? heat2d('true_lx', 'true_ly', S.expected.lx, S.expected.ly, 'Lệch tâm l_x (m)', 'Lệch tâm l_y (m)', w, 'Độ phủ l_x × l_y – sau gộp', mEnts()) : mNone(w, 'Độ phủ l_x × l_y – sau gộp'));
+  card('m_heat_eccspd', 'merge', w => mEnts().length ? heat2d('ecc', 'speed_p95', [0, 0.075], [0, 3], 'Độ lệch tâm (m)', 'Vận tốc P95 (m/s)', w, 'Độ phủ độ lệch tâm × vận tốc – sau gộp', mEnts()) : mNone(w, 'Độ phủ độ lệch tâm × vận tốc – sau gộp'));
+}
+
+// ---------- smart merge of several datasets (section 7) ----------
+const MERGE_REASONS = { flag: 'đang gắn cờ bất thường', zero: 'nhãn lắc = 0 hoặc phẳng', dur: 'file quá ngắn', core: 'đoạn bay quá ngắn', swing: 'lắc P95 vượt trần', tilt: 'nghiêng P95 vượt trần',
+  rng_mp: 'm_p ngoài khoảng', rng_L: 'L ngoài khoảng', rng_lx: 'l_x ngoài khoảng', rng_ly: 'l_y ngoài khoảng' };
+const MERGE_RANGE_KEYS = [['mp', 'true_mp', 'm_p (kg)'], ['L', 'true_l', 'L (m)'], ['lx', 'true_lx', 'l_x (m)'], ['ly', 'true_ly', 'l_y (m)']];
+function mergeDefaults() {
+  const M = CFG.MERGE, E = JSON.parse(JSON.stringify(M.ELIG));
+  E.ranges = { mp: CFG.EXPECTED.mp.slice(), L: CFG.EXPECTED.L.slice(), lx: CFG.EXPECTED.lx.slice(), ly: CFG.EXPECTED.ly.slice() };
+  return { sources: {}, elig: E, axes: JSON.parse(JSON.stringify(M.AXES)), targetN: M.TARGET_N, stopScore: M.STOP_SCORE, seed: M.SEED, outName: M.OUT_DIR_NAME, result: null, panelSig: '' };
+}
+S.merge = mergeDefaults();
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const binIndex = (v, edges) => { if (!isFinite(v)) return -1; let b = 0; while (b < edges.length && v >= edges[b]) b++; return b; };
+function binLabels(a) {
+  const e = a.edges, f = v => String(+v.toPrecision(3));
+  if (a.id === 'type') return Array.from({ length: e.length + 1 }, (_, i) => (i + 1) + ' ' + (TYPE_NAMES[i + 1] || ''));
+  return Array.from({ length: e.length + 1 }, (_, i) => i === 0 ? '< ' + f(e[0]) : i === e.length ? '≥ ' + f(e[e.length - 1]) : f(e[i - 1]) + ' – ' + f(e[i]));
+}
+// first failing eligibility test of a file (null = usable)
+function mergeReason(e) {
+  const s = e.sum, E = S.merge.elig;
+  if (E.zeroOn && (s.swing_zero_frac > E.maxZeroFrac || s.swing_range_deg < E.minRangeDeg)) return 'zero';   // before the flag test so the reason table reports it separately
+  if (E.flagged && e.flags.length) return 'flag';
+  if (E.durOn && s.dur < E.minDur) return 'dur';
+  if (E.coreOn && s.core_s < E.minCore) return 'core';
+  if (E.swingOn && s.swing_p95 > E.maxSwingP95) return 'swing';
+  if (E.tiltOn && s.tilt_p95 > E.maxTiltP95) return 'tilt';
+  if (E.rangeOn) for (const [k, key] of MERGE_RANGE_KEYS) { const v = s[key], r = E.ranges[k], tol = CFG.MERGE.RANGE_TOL_FRAC * (r[1] - r[0]); if (!(v >= r[0] - tol && v <= r[1] + tol)) return 'rng_' + k; }
+  return null;
+}
+// Greedy balanced selection. Anchors are taken whole; "fill" files are added one by one, each time the one that
+// reduces the deviation from the target mix the most: score = sum_axes w_a * (1 - count_a[bin] / (target_a[bin] * (n + 1))) / sum w_a + bonus.
+function mergeCompute() {
+  const M = S.merge, srcs = sources(), reasons = {}, pool = [];
+  for (const s of srcs) reasons[s] = {};
+  for (const e of S.entries) {
+    if (!valid(e)) continue;
+    const sm = M.sources[e.root]; if (!sm || sm.mode === 'off') continue;
+    const r = mergeReason(e);
+    if (r) { reasons[e.root][r] = (reasons[e.root][r] || 0) + 1; continue; }
+    pool.push(e);
+  }
+  const axes = M.axes.filter(a => a.on && a.edges.length).map(a => {
+    const nb = a.edges.length + 1; let t = (a.targets.length === nb ? a.targets : new Array(nb).fill(1)).map(v => Math.max(0, v || 0));
+    let sum = t.reduce((x, y) => x + y, 0); if (!(sum > 0)) { t = new Array(nb).fill(1); sum = nb; }
+    return { a, nb, t: t.map(v => v / sum), w: Math.max(0, a.weight || 0), cnt: new Array(nb).fill(0) };
+  });
+  const W = axes.reduce((x, ax) => x + ax.w, 0) || 1, binsOf = e => axes.map(ax => binIndex(e.sum[ax.a.key], ax.a.edges));
+  const chosen = [], pick = {}; for (const s of srcs) pick[s] = 0;
+  let n = 0;
+  const add = (e, role, bins, score) => { chosen.push({ e, role, bins, score }); n++; pick[e.root]++; bins.forEach((b, i) => { if (b >= 0) axes[i].cnt[b]++; }); };
+  const rnd = mulberry32(M.seed | 0), rem = [];
+  for (const e of pool) { const bins = binsOf(e), sm = M.sources[e.root]; if (sm.mode === 'anchor') add(e, 'anchor', bins, 1); else rem.push({ e, bins, bonus: sm.bonus || 0, j: rnd() * 1e-6 }); }
+  const Nmax = M.targetN > 0 ? M.targetN : Infinity;
+  while (n < Nmax && rem.length) {
+    let bi = -1, bs = -Infinity;
+    for (let i = 0; i < rem.length; i++) {
+      const x = rem[i], sm = M.sources[x.e.root];
+      if (sm.cap > 0 && pick[x.e.root] >= sm.cap) continue;
+      let sc = 0;
+      for (let k = 0; k < axes.length; k++) { const b = x.bins[k], ax = axes[k]; if (b < 0) { sc -= ax.w; continue; } const ex = ax.t[b] * (n + 1); sc += ax.w * (ex > 0 ? 1 - ax.cnt[b] / ex : -1); }
+      sc = sc / W + x.bonus + x.j;
+      if (sc > bs) { bs = sc; bi = i; }
+    }
+    if (bi < 0 || (M.targetN <= 0 && bs < M.stopScore)) break;
+    const x = rem[bi]; rem[bi] = rem[rem.length - 1]; rem.pop();
+    add(x.e, 'fill', x.bins, bs);
+  }
+  const si = {}; srcs.forEach((s, i) => si[s] = i);
+  const info = axes.map(ax => {
+    const poolC = srcs.map(() => new Array(ax.nb).fill(0)), selC = srcs.map(() => new Array(ax.nb).fill(0));
+    for (const e of pool) { const b = binIndex(e.sum[ax.a.key], ax.a.edges); if (b >= 0) poolC[si[e.root]][b]++; }
+    for (const c of chosen) { const b = binIndex(c.e.sum[ax.a.key], ax.a.edges); if (b >= 0) selC[si[c.e.root]][b]++; }
+    const tot = C => C[0].map((_, b) => C.reduce((s, r) => s + r[b], 0)), tvd = T => { const s = T.reduce((x, y) => x + y, 0); return s ? 0.5 * T.reduce((x, v, b) => x + Math.abs(v / s - ax.t[b]), 0) : NaN; };
+    const poolT = tot(poolC), selT = tot(selC);
+    return { a: ax.a, w: ax.w, labels: binLabels(ax.a), t: ax.t, poolC, selC, poolT, selT, tvdPool: tvd(poolT), tvdSel: tvd(selT) };
+  });
+  const wmean = key => { const ok = info.filter(i => isFinite(i[key])); const ws = ok.reduce((s, i) => s + i.w, 0); return ws ? ok.reduce((s, i) => s + i.w * i[key], 0) / ws : NaN; };
+  const seen = {}; for (const c of chosen) seen[c.e.name] = (seen[c.e.name] || 0) + 1;
+  for (const c of chosen) c.outRel = 'ob_type_' + pad2(c.e.sum.ob_type) + '/' + (seen[c.e.name] > 1 ? c.e.root + '__' + c.e.name : c.e.name);
+  return { pool, chosen, reasons, info, srcs, tvdPool: wmean('tvdPool'), tvdSel: wmean('tvdSel') };
+}
+
+// ---- panel (built once per set of loaded sources, so typing in the fields keeps the focus) ----
+function renderMerge() {
+  const M = S.merge, srcs = sources(), panel = $('#merge-panel'); if (!panel || !srcs.length) return;
+  for (const s of srcs) if (!M.sources[s]) M.sources[s] = { mode: new RegExp(CFG.MERGE.ANCHOR_NAME_RE, 'i').test(s) ? 'anchor' : 'fill', bonus: 0, cap: 0 };
+  M.result = mergeCompute();
+  const sig = srcs.join('|') + '#' + S.entries.length;
+  if (M.panelSig !== sig) { M.panelSig = sig; buildMergePanel(panel, srcs); }
+  renderMergeResult();
+}
+function refreshMerge() { S.merge.result = mergeCompute(); saveSettings(); renderMergeResult(); for (const c of CARDS) if (c.sec === 'merge') renderCard(c); }
+function buildMergePanel(panel, srcs) {
+  const M = S.merge, E = M.elig;
+  const num = (get, set, step) => { const i = h('input', { type: 'number', class: 'num', step: step || 'any', value: get() }); i.addEventListener('change', () => { const v = parseFloat(i.value); if (isFinite(v)) set(v); else i.value = get(); refreshMerge(); }); return i; };
+  const chk = (get, set, label) => { const i = h('input', { type: 'checkbox', checked: get() }); i.addEventListener('change', () => { set(i.checked); refreshMerge(); }); return h('label', {}, i, label); };
+  const opt = (onKey, label, valKey, unit, step) => h('div', { class: 'mrow' }, chk(() => E[onKey], v => E[onKey] = v, label), valKey ? num(() => E[valKey], v => E[valKey] = v, step) : null, unit ? h('span', { class: 'muted', text: unit }) : null);
+  const srcRows = srcs.map((s, i) => {
+    const sm = M.sources[s], sel = h('select', { class: 'sel', 'aria-label': 'vai trò nguồn ' + s }, h('option', { value: 'anchor', text: 'Neo: giữ hết file hợp lệ' }), h('option', { value: 'fill', text: 'Bổ sung: chỉ chọn file lấp chỗ thiếu' }), h('option', { value: 'off', text: 'Bỏ nguồn này' }));
+    sel.value = sm.mode; sel.addEventListener('change', () => { sm.mode = sel.value; refreshMerge(); });
+    return h('tr', {}, h('td', { text: '#' + (i + 1) }), h('td', { text: s }), h('td', { class: 'n', text: fmtInt(S.entries.filter(e => e.root === s && valid(e)).length) }), h('td', {}, sel),
+      h('td', {}, num(() => sm.bonus, v => sm.bonus = v, '0.05')), h('td', {}, num(() => sm.cap, v => sm.cap = Math.max(0, Math.round(v)), '1')));
+  });
+  const axisRows = M.axes.map(a => {
+    const hint = h('div', { class: 'muted' }), setHint = () => { const nb = a.edges.length + 1; hint.className = a.targets.length === nb ? 'muted' : 'muted warn'; hint.textContent = (a.targets.length === nb ? '' : 'Số tỉ lệ đích (' + a.targets.length + ') khác số bin (' + nb + '): dùng tỉ lệ đều. ') + 'Bin: ' + binLabels(a).join(' | '); };
+    const list = (get, set) => { const i = h('input', { type: 'text', class: 'txt', value: get().join(', ') }); i.addEventListener('change', () => { set(i.value.split(/[,;\s]+/).map(parseFloat).filter(isFinite)); i.value = get().join(', '); setHint(); refreshMerge(); }); return i; };
+    setHint();
+    return h('tr', {}, h('td', {}, chk(() => a.on, v => a.on = v, '')), h('td', { text: a.label + (a.unit ? ' (' + a.unit + ')' : '') }), h('td', {}, num(() => a.weight, v => a.weight = Math.max(0, v), '0.25')),
+      h('td', {}, list(() => a.edges, v => a.edges = v.sort((x, y) => x - y))), h('td', {}, list(() => a.targets, v => a.targets = v)), h('td', {}, hint));
+  });
+  const rng = h('div', { class: 'mrow' }, chk(() => E.rangeOn, v => E.rangeOn = v, 'Chỉ giữ file có tham số trong khoảng:'),
+    MERGE_RANGE_KEYS.map(([k, , lab]) => h('span', { class: 'exp' }, lab + ' ', num(() => E.ranges[k][0], v => E.ranges[k][0] = v), ' – ', num(() => E.ranges[k][1], v => E.ranges[k][1] = v))));
+  const outIn = h('input', { type: 'text', class: 'txt', value: M.outName }); outIn.addEventListener('change', () => { M.outName = outIn.value.trim() || CFG.MERGE.OUT_DIR_NAME; outIn.value = M.outName; saveSettings(); });
+  setKids(panel, h('div', { class: 'mpanel' },
+    h('h3', { text: 'Gộp thông minh nhiều dataset' }),
+    h('p', { class: 'muted', text: 'Mở nhiều thư mục (nút "Mở thư mục dataset" nhiều lần), đặt vai trò từng nguồn, chọn các trục cần cân bằng, rồi xuất thư mục gộp. Thuật toán tham lam: nguồn "Neo" được giữ nguyên; mỗi bước thêm một file từ nguồn "Bổ sung" làm giảm nhiều nhất độ lệch giữa phân bố hiện tại và tỉ lệ đích trên các trục đã bật, nên nguồn này tự lấp đúng những ô nguồn kia còn thiếu. Dừng khi không file nào còn cải thiện.' }),
+    h('h3', { text: '1. Nguồn' }),
+    h('table', {}, h('thead', {}, h('tr', {}, ['', 'Thư mục', 'File hợp lệ (đã đọc)', 'Vai trò', 'Ưu tiên (+điểm)', 'Tối đa file (0 = không giới hạn)'].map(x => h('th', { text: x })))), h('tbody', {}, srcRows)),
+    h('p', { class: 'muted', text: 'Mặc định theo dự án: nguồn có "V2" trong tên là Neo (đã chạy ổn với SMC có k_ts, phân bố tham số đều); nguồn còn lại là Bổ sung (cung cấp đồng tâm, tốc độ cao, lệch tâm lớn mà V2 thiếu). "Ưu tiên" cộng điểm cho nguồn khi hai file ngang nhau.' }),
+    h('h3', { text: '2. Điều kiện loại file (áp dụng cho mọi nguồn)' }),
+    opt('flagged', ' Loại file đang gắn cờ bất thường (theo các quy tắc ở mục 5, kể cả "Lắc = 0")'),
+    h('div', { class: 'mrow' }, chk(() => E.zeroOn, v => E.zeroOn = v, ' Loại file có nhãn lắc hỏng: tỉ lệ mẫu α = β = 0 >'), num(() => E.maxZeroFrac, v => E.maxZeroFrac = v, '0.05'), h('span', { class: 'muted', text: 'hoặc biên độ dao động nhãn <' }), num(() => E.minRangeDeg, v => E.minRangeDeg = v, '0.005'), h('span', { class: 'muted', text: '°' })),
+    opt('durOn', ' Thời lượng file tối thiểu', 'minDur', 's', '1'),
+    opt('coreOn', ' Đoạn bay (đã lên độ cao) tối thiểu', 'minCore', 's', '1'),
+    opt('swingOn', ' Loại file "dữ dội": lắc P95 >', 'maxSwingP95', '°', '1'),
+    opt('tiltOn', ' Loại file "dữ dội": nghiêng thân P95 >', 'maxTiltP95', '°', '1'),
+    rng,
+    h('h3', { text: '3. Trục cân bằng và tỉ lệ đích' }),
+    h('table', {}, h('thead', {}, h('tr', {}, ['Bật', 'Trục', 'Trọng số', 'Ngưỡng chia bin (phẩy)', 'Tỉ lệ đích theo bin (phẩy)', 'Các bin'].map(x => h('th', { text: x })))), h('tbody', {}, axisRows)),
+    h('p', { class: 'muted', text: 'Mặc định theo tình hình dự án: (a) m_p, L đều; (b) lệch tâm: ≥ 15 % đồng tâm (V2 gần như không có, trong khi E3-S3 cho thấy AI phải không làm hại khi tải đồng tâm), phần còn lại lệch tâm; miền lệch tâm giới hạn |l_x|, |l_y| ≤ 0,05 m là miền SMC đã bay được; (c) vận tốc nghiêng về nhanh hơn (V2 tối đa ~2,7 m/s, trong khi chuyến bay thử E1 trung bình ~3 m/s); (d) 6 loại quỹ đạo cân bằng với trọng số thấp hơn. Mọi con số này là điểm xuất phát để bạn chỉnh, không phải kết luận.' }),
+    h('h3', { text: '4. Điều khiển chung' }),
+    h('div', { class: 'mrow' },
+      h('label', {}, 'Số file đích (0 = tự dừng) ', num(() => M.targetN, v => M.targetN = Math.max(0, Math.round(v)), '1')),
+      h('label', {}, 'Điểm dừng tự động ', num(() => M.stopScore, v => M.stopScore = v, '0.05')),
+      h('label', {}, 'Hạt giống ngẫu nhiên ', num(() => M.seed, v => M.seed = Math.round(v), '1')),
+      h('label', {}, 'Tên thư mục gộp ', outIn),
+      h('button', { class: 'btn', onclick: () => { const keep = M.sources; S.merge = mergeDefaults(); S.merge.sources = keep; for (const s in keep) keep[s] = { mode: new RegExp(CFG.MERGE.ANCHOR_NAME_RE, 'i').test(s) ? 'anchor' : 'fill', bonus: 0, cap: 0 }; S.merge.panelSig = ''; renderAllNow(); } }, 'Đặt lại mặc định dự án')),
+    h('p', { class: 'muted', text: 'Điểm dừng: điểm ứng viên tốt nhất nhỏ hơn giá trị này thì ngừng thêm file (1 = lấp một bin trống ở mọi trục, 0 = đúng bằng tỉ lệ đích, âm = chấp nhận lệch nhẹ để lấy thêm dữ liệu). Hạ xuống (ví dụ -0,5) nếu số file chọn quá ít.' })));
+}
+
+// ---- result ----
+function mergeManifest() {
+  const R = S.merge.result, q = v => typeof v === 'number' ? +v.toPrecision(7) : v;
+  return [['source', 'rel_path', 'merged_rel_path', 'role', 'ob_type', 'mp_kg', 'L_m', 'lx_m', 'ly_m', 'ecc_m', 'speed_p95_mps', 'swing_p95_deg', 'tilt_p95_deg', 'select_score']]
+    .concat(R.chosen.map(c => { const s = c.e.sum; return [c.e.root, c.e.rel, c.outRel, c.role, s.ob_type, s.true_mp, s.true_l, s.true_lx, s.true_ly, s.ecc, s.speed_p95, s.swing_p95, s.tilt_p95, c.score].map(q); }));
+}
+function mergeExportCsv() { const R = S.merge.result; if (!R || !R.chosen.length) return; download('merge_manifest.csv', new Blob(['\ufeff' + mergeManifest().map(r => r.map(csvq).join(',')).join('\n')], { type: 'text/csv' })); }
+function mergeExportPs1() {
+  const R = S.merge.result; if (!R || !R.chosen.length) return;
+  const q = s => "'" + String(s).replace(/'/g, "''") + "'", items = R.chosen.map(c => '  ' + q([c.e.root, c.e.rel, c.outRel, c.role].join('|'))).join(',\r\n'), out = S.merge.outName;
+  const txt = String.raw`# Merged dataset builder (generated by Dataset_Inspector.html). Never overwrites: the destination folder must be empty or absent.
+# Usage:  powershell -ExecutionPolicy Bypass -File .\merge_dataset.ps1 -ParentDir "D:\path\to\project"
+# ParentDir must contain the source dataset folders named below; the merged folder is created inside it.
+# HardLink needs the same NTFS volume (no extra disk space); it falls back to copying per file when linking fails.
+param(
+  [string]$ParentDir = (Get-Location).Path,
+  [string]$DestName = '${out}',
+  [ValidateSet('HardLink','Copy')][string]$Mode = 'HardLink'
+)
+$items = @(
+${items}
+)
+$dest = Join-Path $ParentDir $DestName
+if ((Test-Path -LiteralPath $dest) -and (Get-ChildItem -LiteralPath $dest -Force | Select-Object -First 1)) { throw "Destination is not empty: $dest" }
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+$ok = 0; $fail = 0; $fallback = 0; $rows = @()
+foreach ($it in $items) {
+  $p = $it.Split('|')
+  $src = Join-Path (Join-Path $ParentDir $p[0]) ($p[1] -replace '/', '\')
+  $dst = Join-Path $dest ($p[2] -replace '/', '\')
+  if (-not (Test-Path -LiteralPath $src)) { Write-Warning "Missing: $src"; $fail++; continue }
+  New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+  try {
+    if ($Mode -eq 'HardLink') {
+      try { New-Item -ItemType HardLink -Path $dst -Target $src -ErrorAction Stop | Out-Null }
+      catch { Copy-Item -LiteralPath $src -Destination $dst -ErrorAction Stop; $fallback++ }
+    } else { Copy-Item -LiteralPath $src -Destination $dst -ErrorAction Stop }
+    $ok++
+    $rows += [pscustomobject]@{ source = $p[0]; rel_path = $p[1]; merged_rel_path = $p[2]; role = $p[3] }
+  } catch { Write-Warning "Failed: $src -> $dst ($_)"; $fail++ }
+}
+$rows | Export-Csv -LiteralPath (Join-Path $dest 'merge_manifest.csv') -NoTypeInformation -Encoding UTF8
+Write-Host "Done: $ok linked/copied ($fallback by copy fallback), $fail failed. Folder: $dest"
+`;
+  download('merge_dataset.ps1', new Blob([txt.replace(/\r?\n/g, '\r\n')], { type: 'text/plain' }));
+}
+async function mergeWriteFolder() {
+  const R = S.merge.result; if (!R || !R.chosen.length) return;
+  if (!window.showDirectoryPicker) { alert('Trình duyệt không có File System Access API: dùng "Xuất script PowerShell" hoặc mở bằng Chrome/Edge.'); return; }
+  const bytes = R.chosen.reduce((s, c) => s + (c.e.size || 0), 0);
+  const name = S.merge.outName;
+  if (!confirm('Sao chép ' + R.chosen.length + ' file (' + (bytes / 1e9).toFixed(2) + ' GB) vào thư mục con "' + name + '"?\nBước kế tiếp bạn chọn thư mục CHA (ví dụ thư mục dự án, nơi chứa các thư mục dataset); công cụ tạo "' + name + '" bên trong đó. Nếu "' + name + '" đã có nội dung, công cụ từ chối ghi. Với dung lượng lớn, script PowerShell dùng hard link nhanh và không tốn thêm ổ đĩa.')) return;
+  let parent, dest; try { parent = await showDirectoryPicker({ mode: 'readwrite', id: 'dsmerge' }); } catch (err) { return; }
+  try { dest = await parent.getDirectoryHandle(name, { create: true }); } catch (err) { alert('Không tạo được thư mục "' + name + '": ' + err.message); return; }
+  for await (const _ of dest.entries()) { alert('Thư mục "' + name + '" đã có nội dung. Đổi "Tên thư mục gộp" ở bảng điều khiển hoặc xoá thư mục cũ.'); return; }
+  S.cancel = false; let ok = 0, fail = 0; const dirs = {}, t0 = performance.now();
+  for (const c of R.chosen) {
+    if (S.cancel) break;
+    try {
+      const [d, name] = c.outRel.split('/'); dirs[d] = dirs[d] || await dest.getDirectoryHandle(d, { create: true });
+      const f = await getFile(c.e), w = await (await dirs[d].getFileHandle(name, { create: true })).createWritable(); await f.stream().pipeTo(w); ok++;
+    } catch (err) { console.error(err); fail++; }
+    const done = ok + fail; showLoad('Đang ghi thư mục gộp: ' + done + '/' + R.chosen.length + ' file • ' + (done / Math.max(0.001, (performance.now() - t0) / 1000)).toFixed(1) + ' file/s', done / R.chosen.length);
+  }
+  try { const w = await (await dest.getFileHandle('merge_manifest.csv', { create: true })).createWritable(); await w.write('\ufeff' + mergeManifest().map(r => r.map(csvq).join(',')).join('\n')); await w.close(); } catch (err) { console.error(err); }
+  hideLoad(); alert('Xong: ' + ok + ' file đã ghi' + (fail ? ', ' + fail + ' lỗi' : '') + (S.cancel ? ' (đã huỷ giữa chừng)' : '') + '.');
+}
+function renderMergeResult() {
+  const M = S.merge, R = M.result, host = $('#merge-result'); if (!host) return;
+  if (!R) { setKids(host); return; }
+  const srcs = R.srcs, tag = s => '#' + (srcs.indexOf(s) + 1), perSrc = arr => srcs.map((s, i) => tag(s) + ' ' + fmtInt(arr[i])).join(' · ');
+  const nA = R.chosen.filter(c => c.role === 'anchor').length, nF = R.chosen.length - nA;
+  const hours = R.chosen.reduce((s, c) => s + c.e.sum.dur, 0) / 3600, hoursPool = R.pool.reduce((s, e) => s + e.sum.dur, 0) / 3600;
+  const tile = (label, value, sub) => h('div', { class: 'tile' }, h('div', { class: 'tl', text: label }), h('div', { class: 'tv', text: value }), sub ? h('div', { class: 'ts', text: sub }) : null);
+  const pct = v => isFinite(v) ? (100 * v).toFixed(1) + ' %' : '–';
+  const reasonKeys = Array.from(new Set(srcs.flatMap(s => Object.keys(R.reasons[s])))).sort((a, b) => srcs.reduce((x, s) => x + (R.reasons[s][b] || 0), 0) - srcs.reduce((x, s) => x + (R.reasons[s][a] || 0), 0));
+  const axisTbl = I => {
+    const selSum = I.selT.reduce((x, y) => x + y, 0), poolSum = I.poolT.reduce((x, y) => x + y, 0), shares = I.selT.map(v => selSum ? v / selSum : 0), scale = Math.max(...I.t, ...shares, 1e-9) * 1.05;
+    return h('div', {}, h('h3', { text: I.a.label + (I.a.unit ? ' (' + I.a.unit + ')' : '') + ' — độ lệch so với đích (TVD): nối thẳng ' + pct(I.tvdPool) + ' → sau gộp ' + pct(I.tvdSel) }),
+      h('table', {}, h('thead', {}, h('tr', {}, ['Bin', 'File hợp lệ (nối thẳng)', 'File đã chọn', 'Đích', 'Đạt được', ''].map(x => h('th', { text: x })))),
+        h('tbody', {}, I.labels.map((lb, b) => h('tr', {}, h('td', { text: lb }), h('td', { class: 'n', text: perSrc(I.poolC.map(r => r[b])) + ' = ' + fmtInt(I.poolT[b]) + (poolSum ? ' (' + pct(I.poolT[b] / poolSum) + ')' : '') }),
+          h('td', { class: 'n', text: perSrc(I.selC.map(r => r[b])) + ' = ' + fmtInt(I.selT[b]) }), h('td', { class: 'n', text: pct(I.t[b]) }), h('td', { class: 'n', text: pct(shares[b]) }),
+          h('td', {}, h('div', { class: 'bar2' }, h('i', { style: 'width:' + (100 * shares[b] / scale).toFixed(1) + '%' }), h('b', { style: 'left:' + (100 * I.t[b] / scale).toFixed(1) + '%' }))))))));
+  };
+  setKids(host,
+    h('h3', { text: 'Kết quả gộp (xem trước, chưa ghi file nào)' }),
+    h('div', { class: 'tiles' },
+      tile('File được chọn', fmtInt(R.chosen.length), nA + ' neo + ' + nF + ' bổ sung'),
+      tile('Thời lượng bay', hours.toFixed(1) + ' giờ', 'nối thẳng toàn bộ file hợp lệ: ' + fmtInt(R.pool.length) + ' file, ' + hoursPool.toFixed(1) + ' giờ'),
+      tile('Độ lệch so với đích (TVD)', pct(R.tvdSel), 'nối thẳng: ' + pct(R.tvdPool) + ' (trung bình theo trọng số các trục; 0 % = đúng đích)'),
+      tile('Theo nguồn', srcs.map(s => tag(s) + ' ' + R.chosen.filter(c => c.e.root === s).length).join(' · '), srcs.map(s => tag(s) + ' = ' + s).join('; '))),
+    h('div', { class: 'mpanel' }, h('h3', { text: 'Xuất nhanh: thư mục gộp "' + M.outName + '" (' + R.chosen.length + ' file)' }),
+      h('div', { class: 'arow' },
+        h('button', { class: 'btn primary', disabled: !R.chosen.length, onclick: mergeWriteFolder }, 'Ghi ' + R.chosen.length + ' file vào thư mục "' + M.outName + '" (sao chép)'),
+        h('button', { class: 'btn', disabled: !R.chosen.length, onclick: mergeExportPs1 }, 'Xuất script PowerShell (hard link)'),
+        h('button', { class: 'btn', disabled: !R.chosen.length, onclick: mergeExportCsv }, 'Xuất manifest (CSV)')),
+      h('p', { class: 'muted', text: 'Nút đầu hỏi thư mục cha (ví dụ thư mục dự án) rồi tạo thư mục con "' + M.outName + '" trong đó và sao chép file (cần Chrome/Edge). Đổi tên ở ô "Tên thư mục gộp" phía trên.' })),
+    h('div', { class: 'mpanel' }, h('h3', { text: 'Lý do bị loại (mỗi file tính một lý do, theo thứ tự kiểm tra)' }),
+      reasonKeys.length ? h('table', {}, h('thead', {}, h('tr', {}, [h('th', { text: 'Lý do' }), ...srcs.map(s => h('th', { text: tag(s) }))])),
+        h('tbody', {}, reasonKeys.map(k => h('tr', {}, h('td', { text: MERGE_REASONS[k] || k }), ...srcs.map(s => h('td', { class: 'n', text: fmtInt(R.reasons[s][k] || 0) })))))) : h('p', { class: 'muted', text: 'Không có file nào bị loại.' })),
+    h('div', { class: 'mpanel' }, R.info.length ? R.info.map(axisTbl) : h('p', { class: 'muted', text: 'Chưa bật trục cân bằng nào: kết quả = toàn bộ file hợp lệ của các nguồn.' }),
+      h('p', { class: 'muted', text: 'Thanh: phần đã đạt; vạch đen: tỉ lệ đích. Bin thiếu ở mọi nguồn (vạch đen dài hơn thanh mà cột "File hợp lệ" nhỏ) là vùng cần thu thêm dữ liệu chứ không gộp được.' })),
+    h('div', { class: 'actions' }, h('h3', { text: 'Xuất kết quả gộp' }),
+      h('p', { class: 'muted', text: 'Trình duyệt không tạo được hard link, nên "Xuất script PowerShell" là cách nhanh nhất cho dataset lớn (không tốn thêm ổ đĩa). Thư mục gộp có cấu trúc ob_type_XX/ nên chạy preprocess_dataset_v3.py --raw_dir <thư mục gộp> mà không đổi code. Lưu ý: preprocess chia lại train/val/test trên tập gộp, nên tập test không còn trùng tập test của V3/GRU đã đánh giá.' }),
+      h('div', { class: 'arow' },
+        h('button', { class: 'btn primary', disabled: !R.chosen.length, onclick: mergeExportPs1 }, 'Xuất script PowerShell (hard link)'),
+        h('button', { class: 'btn', disabled: !R.chosen.length, onclick: mergeExportCsv }, 'Xuất manifest (CSV)'),
+        h('button', { class: 'btn', disabled: !R.chosen.length, onclick: mergeWriteFolder }, 'Ghi ' + R.chosen.length + ' file vào thư mục "' + M.outName + '" (sao chép)'))));
+}
+
+// ---------- DOM: static skeleton ----------
+const SECTIONS = [['overview', '1. Tổng quan'], ['params', '2. Cân bằng tham số'], ['regime', '3. Chế độ động học'], ['physics', '4. Nhất quán vật lý'], ['quality', '5. Chất lượng và bất thường'], ['files', '6. Danh sách file và xoá'], ['merge', '7. Gộp nhiều dataset']];
+function buildSkeleton() {
+  const nav = $('#nav'); nav.replaceChildren(...SECTIONS.map(s => h('a', { href: '#sec-' + s[0], text: s[1] })));
+  const main = $('#main'); main.replaceChildren();
+  for (const [id, title] of SECTIONS) {
+    const sec = h('section', { id: 'sec-' + id, class: 'sec' }, h('h2', { text: title }));
+    if (id === 'overview') sec.append(h('div', { id: 'tiles', class: 'tiles' }), h('div', { id: 'verdicts', class: 'verdicts' }));
+    else if (id === 'quality') sec.append(h('div', { id: 'rules' }), h('div', { id: 'grid-quality', class: 'grid' }));
+    else if (id === 'files') sec.append(h('div', { id: 'files' }));
+    else if (id === 'merge') sec.append(h('div', { id: 'merge-panel' }), h('div', { id: 'merge-result' }), h('div', { id: 'grid-merge', class: 'grid' }));
+    else sec.append(h('div', { id: 'grid-' + id, class: 'grid' }));
+    main.append(sec);
+  }
+  for (const c of CARDS) {
+    const host = $('#grid-' + c.sec); if (!host) continue;
+    const body = h('div', { class: 'cbody' }), tbl = h('div', { class: 'ctable', hidden: true });
+    const btns = h('div', { class: 'ctools' }, c.ctrl ? c.ctrl() : null,
+      h('button', { class: 'tbtn', title: 'Xem số liệu dạng bảng', onclick: () => { S.tableOpen[c.id] = !S.tableOpen[c.id]; fillTable(c); } }, 'Bảng'),
+      h('button', { class: 'tbtn', title: 'Tải ảnh PNG (độ phân giải 2×)', onclick: () => savePng(c) }, 'PNG'),
+      h('button', { class: 'tbtn', title: 'Tải số liệu CSV', onclick: () => saveCsv(c) }, 'CSV'));
+    const el = h('article', { class: 'card' + (c.wide ? ' wide' : ''), id: 'card-' + c.id }, btns, body, tbl);
+    c.el = el; c.body = body; c.tbl = tbl; host.append(el);
+  }
+}
+function fillTable(c) {
+  const open = !!S.tableOpen[c.id]; c.tbl.hidden = !open; if (!open || !c.last || !c.last.table) { c.tbl.replaceChildren(); return; }
+  const t = c.last.table, rows = t.rows.slice(0, 400);
+  setKids(c.tbl, h('table', { class: 'dt' }, h('thead', {}, h('tr', {}, t.headers.map(x => h('th', { text: x })))), h('tbody', {}, rows.map(r => h('tr', {}, r.map(x => h('td', { text: typeof x === 'number' ? String(+x.toPrecision(6)) : x })))))), t.rows.length > 400 ? h('p', { class: 'muted', text: 'Hiển thị 400 dòng đầu; tải CSV để lấy đầy đủ.' }) : null);
+}
+function renderCard(c) {
+  if (!c.el) return; const w = Math.max(320, Math.floor(c.body.clientWidth || c.el.clientWidth || 560));
+  try { c.last = c.build(w); } catch (err) { console.error(c.id, err); c.body.replaceChildren(h('p', { class: 'err', text: 'Lỗi vẽ biểu đồ: ' + err.message })); return; }
+  c.body.replaceChildren(c.last.svg); fillTable(c);
+}
+function download(name, blob) { const a = h('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+function savePng(c) {
+  if (!c.last) return; const svg = c.last.svg, w = +svg.getAttribute('width'), hh = +svg.getAttribute('height');
+  const xml = new XMLSerializer().serializeToString(svg), img = new Image();
+  img.onload = () => { const cv = document.createElement('canvas'); cv.width = w * 2; cv.height = hh * 2; const g = cv.getContext('2d'); g.scale(2, 2); g.drawImage(img, 0, 0); cv.toBlob(b => download(c.id + '.png', b), 'image/png'); };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+}
+function saveCsv(c) {
+  if (!c.last || !c.last.table) return; const q = v => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  download(c.id + '.csv', new Blob(['\ufeff' + [c.last.table.headers, ...c.last.table.rows].map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv' }));
+}
+
+// ---------- overview ----------
+function verdictRows(vis) {
+  const rows = [], mk = (key, label, rng) => { const ks = ksUniform(vis.map(e => e.sum[key]).filter(isFinite), rng[0], rng[1]); const st = statusOfP(ks.p); rows.push({ label, st, text: isFinite(ks.D) ? `KS D = ${ks.D.toFixed(3)}, p = ${ks.p < 0.001 ? '<0.001' : ks.p.toFixed(3)}` + (ks.out ? `, ${ks.out} file ngoài khoảng kỳ vọng` : '') : 'chưa đủ dữ liệu' }); };
+  mk('true_mp', 'Khối lượng tải m_p', S.expected.mp); mk('true_l', 'Chiều dài dây L', S.expected.L); mk('true_lx', 'Lệch tâm l_x', S.expected.lx); mk('true_ly', 'Lệch tâm l_y', S.expected.ly);
+  const tc = typesPresent().map(t => vis.filter(e => e.sum.ob_type === t).length), mx = Math.max(...tc, 0), mn = Math.min(...tc, Infinity), ratio = mn > 0 ? mx / mn : Infinity;
+  rows.push({ label: 'Cân bằng loại quỹ đạo', st: !tc.length ? 'na' : ratio >= CFG.VERDICT.typeRatioBad ? 'bad' : ratio >= CFG.VERDICT.typeRatioWarn ? 'warn' : 'ok', text: 'nhiều nhất / ít nhất = ' + (isFinite(ratio) ? ratio.toFixed(2) : '∞') });
+  let tot = 0, fast = 0; const nb = CFG.HIST.speed.bins, bw = CFG.HIST.speed.max / nb;
+  for (const e of vis) { const c = e.sum.hist[S.f.scope].speed; for (let i = 0; i < nb; i++) { tot += c[i]; if (i * bw >= CFG.VERDICT.fastSpeed) fast += c[i]; } }
+  const fs = tot ? fast / tot : NaN;
+  rows.push({ label: 'Vùng tốc độ cao (≥ ' + CFG.VERDICT.fastSpeed + ' m/s)', st: !isFinite(fs) ? 'na' : fs < CFG.VERDICT.fastShareBad ? 'bad' : fs < CFG.VERDICT.fastShareWarn ? 'warn' : 'ok', text: isFinite(fs) ? (100 * fs).toFixed(1) + ' % số mẫu (khuyến nghị ≥ ' + 100 * CFG.VERDICT.fastShareWarn + ' %)' : '–' });
+  const r = spearman(vis.map(e => e.sum.speed_p95), vis.map(e => e.sum.swing_rms));
+  rows.push({ label: 'Gây nhiễu vận tốc ↔ lắc', st: !isFinite(r) ? 'na' : Math.abs(r) > 0.75 ? 'bad' : Math.abs(r) > 0.5 ? 'warn' : 'ok', text: 'Spearman = ' + fmt(r, 2) + ' (|r| > 0.5 nghĩa là hai đại lượng đi cùng nhau)' });
+  const all = S.entries.filter(valid), nf = all.filter(e => e.flags.length).length, pf = all.length ? nf / all.length : NaN;
+  const zr = S.rules.find(r => r.id === 'swz'), nz = all.filter(e => e.sum.swing_zero_frac > (zr ? zr.thr : 0.999)).length;
+  rows.push({ label: 'Nhãn góc lắc α = β = 0', st: !all.length ? 'na' : nz ? 'bad' : 'ok', text: nz + '/' + all.length + ' file có α = β = 0 gần như toàn bộ (nhãn lắc bị mất, không dùng được để huấn luyện bộ ước lượng lắc)' });
+  rows.push({ label: 'File gắn cờ bất thường', st: !isFinite(pf) ? 'na' : pf > 0.15 ? 'bad' : pf > 0.05 ? 'warn' : 'ok', text: nf + '/' + all.length + ' file (' + (100 * pf).toFixed(1) + ' %)' });
+  const day = {}; for (const e of all) { const k = fmtDay(e.sum.ts_ms); (day[k] = day[k] || { n: 0, f: 0 }).n++; if (e.flags.length) day[k].f++; }
+  const sh = Object.values(day).filter(d => d.n >= 10).map(d => d.f / d.n);
+  if (sh.length >= 2) { const sp = Math.max(...sh) - Math.min(...sh); rows.push({ label: 'Ổn định theo ngày thu', st: sp > 0.3 ? 'bad' : sp > 0.15 ? 'warn' : 'ok', text: 'tỉ lệ gắn cờ giữa các ngày chênh ' + (100 * sp).toFixed(0) + ' điểm %' }); }
+  return rows;
+}
+function renderOverview() {
+  const vis = visible(), all = S.entries.filter(valid), nf = all.filter(e => e.flags.length).length;
+  const hours = vis.reduce((s, e) => s + e.sum.dur, 0) / 3600, rows = vis.reduce((s, e) => s + e.sum.n, 0);
+  const ts = all.map(e => e.sum.ts_ms).filter(isFinite), tile = (label, value, sub) => h('div', { class: 'tile' }, h('div', { class: 'tl', text: label }), h('div', { class: 'tv', text: value }), sub ? h('div', { class: 'ts', text: sub }) : null);
+  $('#tiles').replaceChildren(
+    tile('File đang hiển thị', fmtInt(vis.length), 'trên ' + fmtInt(S.entries.length) + ' file đã nạp' + (S.entries.length - all.length ? ' (' + (S.entries.length - all.length) + ' lỗi đọc)' : '')),
+    tile('Tổng thời lượng bay', hours.toFixed(1) + ' giờ', fmtInt(rows) + ' mẫu @ 125 Hz'),
+    tile('File gắn cờ', fmtInt(nf), all.length ? (100 * nf / all.length).toFixed(1) + ' % tổng số file' : ''),
+    tile('Khoảng thời gian thu', ts.length ? fmtDay(Math.min(...ts)).slice(5) + ' → ' + fmtDay(Math.max(...ts)).slice(5) : '–', sources().join(', ')));
+  const v = verdictRows(vis);
+  $('#verdicts').replaceChildren(h('h3', { text: 'Đánh giá nhanh' }), h('table', { class: 'vt' }, h('tbody', {}, v.map(r => { const s = STATUS[r.st]; return h('tr', {}, h('td', { class: 'vs ' + s[2] }, h('span', { class: 'ico', text: s[0] }), ' ', s[1]), h('td', { class: 'vl', text: r.label }), h('td', { class: 'vx', text: r.text })); }))),
+    h('p', { class: 'muted', text: 'Ngưỡng đánh giá nằm trong khối CFG ở đầu mã nguồn. "Lệch" ở đây nghĩa là phân bố thực tế khác phân bố mục tiêu (đều trên khoảng đã khai báo trong bộ thu thập) với ý nghĩa thống kê; p nhỏ nghĩa là khó xảy ra do ngẫu nhiên.' }));
+}
+
+// ---------- rules ----------
+function renderRules() {
+  const all = S.entries.filter(valid), count = id => all.filter(e => e.flags.includes(id)).length;
+  const row = r => h('tr', {}, h('td', {}, h('input', { type: 'checkbox', checked: r.on, 'aria-label': r.label, onchange: ev => { r.on = ev.target.checked; refreshFlags(); } })), h('td', { text: r.label }),
+    h('td', {}, h('input', { type: 'number', class: 'num', value: r.thr, step: 'any', onchange: ev => { const v = parseFloat(ev.target.value); if (isFinite(v)) { r.thr = v; refreshFlags(); } } }), ' ', h('span', { class: 'muted', text: r.unit })), h('td', { class: 'cnt', text: String(count(r.id)) }));
+  const rz = h('tr', {}, h('td', {}, h('input', { type: 'checkbox', checked: S.robust.on, 'aria-label': 'ngoại lai thống kê', onchange: ev => { S.robust.on = ev.target.checked; refreshFlags(); } })), h('td', { text: 'Ngoại lai thống kê: |z| theo MAD, so với cùng loại quỹ đạo (gợi ý, nhiều dương tính giả)' }),
+    h('td', {}, h('input', { type: 'number', class: 'num', value: S.robust.thr, step: '0.5', onchange: ev => { const v = parseFloat(ev.target.value); if (isFinite(v)) { S.robust.thr = v; refreshFlags(); } } })), h('td', { class: 'cnt', text: String(count('rz')) }));
+  const tr = h('tr', {}, h('td', {}, h('input', { type: 'checkbox', checked: S.timeRule.on, 'aria-label': 'khung giờ nghi ngờ', onchange: ev => { S.timeRule.on = ev.target.checked; refreshFlags(); } })), h('td', { text: 'File thu trong khung giờ nghi ngờ (giờ máy):' }),
+    h('td', {}, h('input', { type: 'datetime-local', class: 'dt-in', value: S.timeRule.from, onchange: ev => { S.timeRule.from = ev.target.value; if (S.timeRule.on) refreshFlags(); } }), ' → ', h('input', { type: 'datetime-local', class: 'dt-in', value: S.timeRule.to, onchange: ev => { S.timeRule.to = ev.target.value; if (S.timeRule.on) refreshFlags(); } })), h('td', { class: 'cnt', text: String(count('time')) }));
+  const exp = S.expected, ei = (k, lab) => h('label', { class: 'exp' }, lab + ' ', h('input', { type: 'number', class: 'num', step: 'any', value: exp[k][0], onchange: ev => { const v = parseFloat(ev.target.value); if (isFinite(v)) { exp[k][0] = v; renderAll(); } } }), ' – ', h('input', { type: 'number', class: 'num', step: 'any', value: exp[k][1], onchange: ev => { const v = parseFloat(ev.target.value); if (isFinite(v)) { exp[k][1] = v; renderAll(); } } }));
+  setKids($('#rules'),
+    h('h3', { text: 'Quy tắc phát hiện bất thường' }),
+    h('p', { class: 'muted', text: 'Mọi chỉ số tính trên đoạn đã lên độ cao (từ lúc đạt ' + (100 * CFG.CORE_ALT_FRAC) + ' % độ cao bay trung vị đến lúc rời mức đó), vì pha cất cánh luôn có lắc 60–85° khi tải còn ở mặt đất. Đổi ngưỡng sẽ cập nhật ngay mọi biểu đồ.' }),
+    h('table', { class: 'rt' }, h('thead', {}, h('tr', {}, h('th', { text: 'Bật' }), h('th', { text: 'Quy tắc' }), h('th', { text: 'Ngưỡng' }), h('th', { text: 'Số file' }))), h('tbody', {}, S.rules.map(row), rz, tr)),
+    h('h3', { text: 'Khoảng tham số kỳ vọng (dùng cho kiểm định phân bố đều)' }),
+    h('div', { class: 'exps' }, ei('mp', 'm_p (kg)'), ei('L', 'L (m)'), ei('lx', 'l_x (m)'), ei('ly', 'l_y (m)'), h('label', { class: 'exp' }, 'Mục tiêu / loại ', h('input', { type: 'number', class: 'num', value: exp.targetPerType, onchange: ev => { const v = parseInt(ev.target.value); if (v > 0) { exp.targetPerType = v; renderAll(); } } }))));
+}
+function refreshFlags() { recomputeFlags(); for (const id of Array.from(S.sel)) { const e = S.entries.find(x => x.id === id); if (!e) S.sel.delete(id); } renderAll(); }
+
+// ---------- file table ----------
+const COLS = [['name', 'File'], ['ob_type', 'Loại'], ['true_mp', 'm_p'], ['true_l', 'L'], ['true_lx', 'l_x'], ['true_ly', 'l_y'], ['dur', 'Thời lượng s'], ['speed_p95', 'v P95'], ['swing_rms', 'Lắc RMS°'], ['swing_zero_frac', 'Lắc=0'], ['tilt_max', 'Nghiêng max°'], ['rate_q_hf_rms', 'Rung HF'], ['ts_ms', 'Thời điểm thu']];
+const colVal = (e, k) => k === 'name' ? e.name : (e.sum ? e.sum[k] : NaN);
+const ruleName = id => id === 'err' ? 'lỗi đọc' : id === 'rz' ? 'ngoại lai' : id === 'time' ? 'khung giờ' : (S.rules.find(r => r.id === id) || { id }).id;
+function renderFiles() {
+  const T = S.tbl; let rows = S.entries.filter(e => (!T.onlyFlagged || e.flags.length) && (!T.text || e.name.toLowerCase().includes(T.text.toLowerCase()) || e.flags.some(f => ruleName(f).includes(T.text.toLowerCase()))));
+  rows.sort((a, b) => { const x = colVal(a, T.key), y = colVal(b, T.key); return (typeof x === 'string' ? x.localeCompare(y) : ((x || 0) - (y || 0))) * T.dir; });
+  const total = rows.length; rows = rows.slice(0, T.shown);
+  const flagged = S.entries.filter(e => e.flags.length), canWrite = !!S.roots.some(r => r.handle);
+  const head = h('tr', {}, h('th', {}, h('input', { type: 'checkbox', 'aria-label': 'chọn các dòng đang hiển thị', onchange: ev => { for (const e of rows) ev.target.checked ? S.sel.add(e.id) : S.sel.delete(e.id); renderFiles(); } })), COLS.map(([k, l]) => h('th', { class: 'sortable', onclick: () => { T.dir = T.key === k ? -T.dir : 1; T.key = k; renderFiles(); } }, l + (T.key === k ? (T.dir > 0 ? ' ▲' : ' ▼') : ''))), h('th', { text: 'Cờ' }));
+  const body = rows.map(e => h('tr', { class: e.flags.length ? 'flagged' : '' },
+    h('td', {}, h('input', { type: 'checkbox', checked: S.sel.has(e.id), 'aria-label': 'chọn ' + e.name, onchange: ev => { ev.target.checked ? S.sel.add(e.id) : S.sel.delete(e.id); updateSelInfo(); } })),
+    h('td', { class: 'fn' }, h('a', { href: '#', onclick: ev => { ev.preventDefault(); openPreview(e.id); }, text: e.name })),
+    ...COLS.slice(1).map(([k]) => { const v = colVal(e, k); return h('td', { class: 'n', text: k === 'ts_ms' ? (isFinite(v) ? fmtDT(v) : '–') : k === 'ob_type' ? String(v ?? '–') : fmt(v, k.startsWith('true_') ? 3 : 2) }); }),
+    h('td', {}, e.flags.map(f => h('span', { class: 'chip', text: ruleName(f) })))));
+  setKids($('#files'),
+    h('div', { class: 'ftools' },
+      h('input', { type: 'search', class: 'search', placeholder: 'Lọc theo tên file hoặc mã cờ…', value: T.text, oninput: ev => { T.text = ev.target.value; T.shown = CFG.TABLE_PAGE; clearTimeout(renderFiles.t); renderFiles.t = setTimeout(renderFiles, 250); } }),
+      h('label', {}, h('input', { type: 'checkbox', checked: T.onlyFlagged, onchange: ev => { T.onlyFlagged = ev.target.checked; T.shown = CFG.TABLE_PAGE; renderFiles(); } }), ' chỉ file gắn cờ'),
+      h('button', { class: 'btn', onclick: () => { S.sel = new Set(flagged.map(e => e.id)); renderFiles(); } }, 'Chọn tất cả file gắn cờ (' + flagged.length + ')'),
+      h('button', { class: 'btn', title: 'Chọn các file bị cờ "Lắc = 0" hoặc "Lắc phẳng" (nhãn góc lắc mất)', onclick: () => { S.sel = new Set(S.entries.filter(e => e.flags.includes('swz') || e.flags.includes('swflat')).map(e => e.id)); renderFiles(); } }, 'Chọn file lắc = 0 (' + S.entries.filter(e => e.flags.includes('swz') || e.flags.includes('swflat')).length + ')'),
+      h('button', { class: 'btn', onclick: () => { S.sel.clear(); renderFiles(); } }, 'Bỏ chọn'),
+      h('span', { id: 'selinfo', class: 'muted' })),
+    h('div', { class: 'tscroll' }, h('table', { class: 'ft' }, h('thead', {}, head), h('tbody', {}, body))),
+    total > T.shown ? h('button', { class: 'btn', onclick: () => { T.shown += CFG.TABLE_PAGE; renderFiles(); } }, 'Hiện thêm (' + (total - T.shown) + ' dòng nữa)') : null,
+    h('div', { class: 'actions' },
+      h('h3', { text: 'Hành động trên các file đã chọn' }),
+      h('p', { class: 'muted', text: canWrite ? 'Có quyền ghi vào thư mục đã mở. Khuyên dùng "Chuyển vào _quarantine": file được dời chứ chưa mất, collector không đếm thư mục này.' : 'Trình duyệt hiện không cấp quyền ghi (Firefox/Safari, hoặc nạp bằng nút "Nạp thư mục (chỉ đọc)"). Dùng Chrome/Edge với "Mở thư mục dataset", hoặc xuất danh sách / script PowerShell bên dưới.' }),
+      h('div', { class: 'arow' },
+        h('button', { class: 'btn', disabled: !canWrite, onclick: () => confirmRemove('quarantine') }, 'Chuyển vào _quarantine'),
+        h('button', { class: 'btn danger', disabled: !canWrite, onclick: () => confirmRemove('delete') }, 'Xoá vĩnh viễn'),
+        h('button', { class: 'btn', onclick: exportSelectedList }, 'Xuất danh sách (CSV)'),
+        h('button', { class: 'btn', onclick: exportPs1 }, 'Xuất script PowerShell'),
+        h('button', { class: 'btn', onclick: exportMetrics }, 'Xuất toàn bộ chỉ số mọi file (CSV)'))));
+  updateSelInfo();
+}
+function updateSelInfo() { const s = $('#selinfo'); if (s) s.textContent = S.sel.size + ' file đang chọn'; }
+
+// ---------- export / remove ----------
+const csvq = v => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+const selected = () => S.entries.filter(e => S.sel.has(e.id));
+function exportSelectedList() { const rows = selected(); download('danh_sach_file_da_chon.csv', new Blob(['\ufeff' + ['nguon,duong_dan,ten_file,co'].concat(rows.map(e => [e.root, e.rel, e.name, e.flags.join('|')].map(csvq).join(','))).join('\n')], { type: 'text/csv' })); }
+function exportMetrics() {
+  const ok = S.entries.filter(valid); if (!ok.length) return; const keys = Object.keys(ok[0].sum).filter(k => k !== 'hist' && k !== 'error');
+  download('chi_so_tung_file.csv', new Blob(['\ufeff' + [['nguon', ...keys, 'co'].join(',')].concat(ok.map(e => [e.root, ...keys.map(k => e.sum[k]), e.flags.join('|')].map(csvq).join(','))).join('\n')], { type: 'text/csv' }));
+}
+function exportPs1() {
+  const rows = selected(); const list = rows.map(e => "  '" + e.rel.replace(/\//g, '\\').replace(/'/g, "''") + "'").join(",\n");
+  const txt = '# Move the selected dataset files into <Root>\\' + CFG.QUARANTINE_DIR + ' (reversible). Usage: powershell -File .\\quarantine.ps1 -Root "D:\\path\\to\\Dataset_Simulink_Auto_V2"\r\nparam([Parameter(Mandatory=$true)][string]$Root)\r\n$files = @(\r\n' + list.replace(/\n/g, '\r\n') + '\r\n)\r\nforeach ($f in $files) {\r\n  $src = Join-Path $Root $f\r\n  if (Test-Path -LiteralPath $src) {\r\n    $dst = Join-Path (Join-Path $Root \'' + CFG.QUARANTINE_DIR + '\') $f\r\n    New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null\r\n    Move-Item -LiteralPath $src -Destination $dst\r\n  }\r\n}\r\n';
+  download('quarantine.ps1', new Blob([txt], { type: 'text/plain' }));
+}
+function confirmRemove(mode) {
+  const rows = selected().filter(e => e.parent); const dlg = $('#confirm');
+  if (!rows.length) { alert('Chưa chọn file nào có quyền ghi.'); return; }
+  const word = mode === 'delete' ? 'XOA' : 'DOI', title = mode === 'delete' ? 'Xoá vĩnh viễn ' + rows.length + ' file?' : 'Chuyển ' + rows.length + ' file vào ' + CFG.QUARANTINE_DIR + '?';
+  const inp = h('input', { type: 'text', class: 'search', placeholder: 'gõ ' + word + ' để xác nhận', 'aria-label': 'xác nhận' });
+  const go = h('button', { class: 'btn ' + (mode === 'delete' ? 'danger' : ''), disabled: true, onclick: async () => { go.disabled = true; msg.textContent = 'Đang xử lý…'; try { const r = await removeEntries(rows, mode); msg.textContent = 'Xong: ' + r.ok + ' file, lỗi: ' + r.fail; setTimeout(() => dlg.close(), 900); } catch (err) { msg.textContent = 'Lỗi: ' + err.message; } } }, mode === 'delete' ? 'Xoá vĩnh viễn' : 'Chuyển file');
+  const msg = h('p', { class: 'muted' });
+  inp.addEventListener('input', () => go.disabled = inp.value.trim().toUpperCase() !== word);
+  dlg.replaceChildren(h('h3', { text: title }), h('p', { text: mode === 'delete' ? 'Thao tác không hoàn tác được.' : 'File được dời sang thư mục ' + CFG.QUARANTINE_DIR + ' ngay trong thư mục dataset, có thể chuyển lại bằng tay.' }),
+    h('ul', { class: 'flist' }, rows.slice(0, 8).map(e => h('li', { text: e.rel + (e.flags.length ? '  [' + e.flags.map(ruleName).join(', ') + ']' : '') })), rows.length > 8 ? h('li', { text: '… và ' + (rows.length - 8) + ' file nữa' }) : null),
+    h('p', { class: 'muted', text: 'Lưu ý: collector đếm file trong ob_type_XX, nên số mẫu sẽ giảm và collector sẽ thu bù.' }), inp, msg, h('div', { class: 'arow' }, h('button', { class: 'btn', onclick: () => dlg.close() }, 'Huỷ'), go));
+  dlg.showModal(); inp.focus();
+}
+async function removeEntries(rows, mode) {
+  const rootHandles = new Map(S.roots.map(r => [r.name, r.handle])); let ok = 0, fail = 0, manifest = {};
+  for (const r of S.roots) { if (r.handle && r.handle.requestPermission) { const p = await r.handle.requestPermission({ mode: 'readwrite' }); if (p !== 'granted') throw new Error('chưa được cấp quyền ghi cho thư mục ' + r.name); } }
+  const stamp = new Date().toISOString();
+  for (const e of rows) {
+    try {
+      if (mode === 'quarantine') {
+        const rh = rootHandles.get(e.root), qd = await rh.getDirectoryHandle(CFG.QUARANTINE_DIR, { create: true });
+        const sub = e.rel.includes('/') ? await qd.getDirectoryHandle(e.rel.split('/')[0], { create: true }) : qd;
+        const f = await e.fileHandle.getFile(), w = await (await sub.getFileHandle(e.name, { create: true })).createWritable();
+        await f.stream().pipeTo(w);
+        (manifest[e.root] = manifest[e.root] || []).push([stamp, e.rel, e.flags.join('|')]);
+      }
+      await e.parent.removeEntry(e.name); ok++; S.sel.delete(e.id);
+      const i = S.entries.indexOf(e); if (i >= 0) S.entries.splice(i, 1);
+    } catch (err) { console.error(err); fail++; }
+  }
+  for (const root in manifest) {
+    try {
+      const rh = rootHandles.get(root), qd = await rh.getDirectoryHandle(CFG.QUARANTINE_DIR, { create: true }); let old = '';
+      try { old = await (await (await qd.getFileHandle(CFG.QUARANTINE_MANIFEST)).getFile()).text(); } catch (_) { old = 'moved_at,relative_path,flags\n'; }
+      const w = await (await qd.getFileHandle(CFG.QUARANTINE_MANIFEST, { create: true })).createWritable(); await w.write(old + manifest[root].map(r => r.map(csvq).join(',')).join('\n') + '\n'); await w.close();
+    } catch (err) { console.error('manifest', err); }
+  }
+  renderAll(); return { ok, fail };
+}
+
+// ---------- preview dialog ----------
+async function openPreview(id) {
+  const e = S.entries.find(x => x.id === id); if (!e) return; const dlg = $('#preview');
+  dlg.replaceChildren(h('p', { class: 'muted', text: 'Đang đọc ' + e.name + '…' })); dlg.showModal();
+  let P_; try { const f = await getFile(e); P_ = CORE.parseCsv(await f.arrayBuffer()); } catch (err) { dlg.replaceChildren(h('p', { class: 'err', text: 'Không đọc được file: ' + err.message }), h('button', { class: 'btn', onclick: () => dlg.close() }, 'Đóng')); return; }
+  const C = P_.cols, t = C.time, n = P_.n, s = e.sum || {}, D = 180 / Math.PI;
+  const mapc = (a, f) => { const o = new Float64Array(n); for (let i = 0; i < n; i++) o[i] = f(a, i); return o; };
+  const speed = mapc(null, (_, i) => Math.hypot(C.vel_x[i], C.vel_y[i])), alt = mapc(null, (_, i) => -C.pos_z[i]);
+  const shade = s.climb_s != null ? [[t[0] + s.climb_s, t[n - 1] - s.descent_s]] : [];
+  const W = Math.min(900, innerWidth - 80), mkc = (title, series, yl) => lineChart({ w: W, h: 230, title, series, shade, xLabel: 'Thời gian (s)', yLabel: yl, subtitle: shade.length ? 'Vùng tô nhạt = đoạn bay dùng để tính chỉ số' : '' }).svg;
+  const SC = P.series;
+  const charts = [
+    mkc('Độ cao và vận tốc ngang', [{ name: 'độ cao (m)', color: SC[0], xs: t, ys: alt }, { name: 'vận tốc ngang (m/s)', color: SC[1], xs: t, ys: speed }], 'm, m/s'),
+    mkc('Roll / pitch và giá trị đặt', [{ name: 'roll (°)', color: SC[0], xs: t, ys: mapc(null, (_, i) => C.att_roll[i] * D) }, { name: 'pitch (°)', color: SC[1], xs: t, ys: mapc(null, (_, i) => C.att_pitch[i] * D) }, { name: 'roll đặt (°)', color: SC[2], xs: t, ys: mapc(null, (_, i) => C.sp_roll[i] * D) }, { name: 'pitch đặt (°)', color: SC[3], xs: t, ys: mapc(null, (_, i) => C.sp_pitch[i] * D) }], 'độ'),
+    mkc('Góc lắc tải α, β', [{ name: 'α (°)', color: SC[0], xs: t, ys: mapc(null, (_, i) => C.val_alpha[i] * D) }, { name: 'β (°)', color: SC[1], xs: t, ys: mapc(null, (_, i) => C.val_beta[i] * D) }], 'độ'),
+    mkc('Mô-men điều khiển', [{ name: 'τx (N·m)', color: SC[0], xs: t, ys: C.tau_x }, { name: 'τy (N·m)', color: SC[1], xs: t, ys: C.tau_y }], 'N·m')];
+  const kv = [['loại', s.ob_type], ['m_p', fmt(s.true_mp, 3)], ['L', fmt(s.true_l, 3)], ['l_x', fmt(s.true_lx, 3)], ['l_y', fmt(s.true_ly, 3)], ['thời lượng', fmt(s.dur, 1) + ' s'], ['v P95', fmt(s.speed_p95, 2)], ['lắc RMS', fmt(s.swing_rms, 1) + '°'], ['nghiêng max', fmt(s.tilt_max, 1) + '°'], ['rung HF pitch', fmt(s.rate_q_hf_rms, 3)], ['lực nâng - (mq+mp)g', fmt(s.u1_resid, 2) + ' N']];
+  dlg.replaceChildren(h('div', { class: 'phead' }, h('h3', { text: e.name }), h('button', { class: 'btn', onclick: () => dlg.close() }, 'Đóng')),
+    h('div', { class: 'kv' }, kv.map(([k, v]) => h('span', { class: 'kvi' }, h('span', { class: 'muted', text: k + ' ' }), h('b', { text: String(v) })))),
+    h('div', {}, e.flags.length ? e.flags.map(f => h('span', { class: 'chip', text: ruleName(f) })) : h('span', { class: 'muted', text: 'Không bị gắn cờ' })),
+    ...charts, h('div', { class: 'arow' }, h('button', { class: 'btn', onclick: () => { S.sel.has(e.id) ? S.sel.delete(e.id) : S.sel.add(e.id); renderFiles(); dlg.close(); } }, S.sel.has(e.id) ? 'Bỏ chọn file này' : 'Chọn file này để xử lý')));
+}
+async function getFile(e) { return e.fileHandle ? e.fileHandle.getFile() : e.getFile(); }
+
+// ===== I/O: IndexedDB cache, folder scan, worker pool, filter bar, init =====
+const idb = (function () {
+  let db = null;
+  function open() {
+    if (db) return Promise.resolve(db);
+    return new Promise((res, rej) => {
+      const rq = indexedDB.open(CFG.DB_NAME, 1);
+      rq.onupgradeneeded = () => { rq.result.createObjectStore('sum'); rq.result.createObjectStore('handles'); };
+      rq.onsuccess = () => { db = rq.result; res(db); }; rq.onerror = () => rej(rq.error);
+    });
+  }
+  const wrap = rq => new Promise((res, rej) => { rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
+  return {
+    async getMany(keys) {
+      const d = await open(), st = d.transaction('sum').objectStore('sum'), out = new Map();
+      await Promise.all(keys.map(k => wrap(st.get(k)).then(v => { if (v) out.set(k, v); })));
+      return out;
+    },
+    async putMany(items) { const d = await open(), tx = d.transaction('sum', 'readwrite'), st = tx.objectStore('sum'); for (const [k, v] of items) st.put(v, k); return new Promise(r => { tx.oncomplete = r; tx.onerror = r; }); },
+    async putHandle(name, handle) { const d = await open(); return wrap(d.transaction('handles', 'readwrite').objectStore('handles').put({ name, handle, at: Date.now() }, name)); },
+    async allHandles() { const d = await open(); return wrap(d.transaction('handles').objectStore('handles').getAll()); }
+  };
+})();
+
+// ---------- settings persistence ----------
+const SETTINGS_KEY = 'dataset_inspector_settings_v1';
+function saveSettings() {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ rules: S.rules.map(r => ({ id: r.id, thr: r.thr, on: r.on })), robust: S.robust, expected: S.expected, scope: S.f.scope, colorBy: S.f.colorBy, theme: themeName, workers: S.nWorkers,
+      merge: { sources: S.merge.sources, elig: S.merge.elig, axes: S.merge.axes, targetN: S.merge.targetN, stopScore: S.merge.stopScore, seed: S.merge.seed, outName: S.merge.outName } })); } catch (_) { }
+}
+function loadSettings() {
+  try {
+    const j = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); if (!j) return;
+    for (const r of j.rules || []) { const t = S.rules.find(x => x.id === r.id); if (t) { t.thr = r.thr; t.on = r.on; } }
+    if (j.robust) S.robust = j.robust; if (j.expected) S.expected = j.expected; if (j.scope) S.f.scope = j.scope; if (j.colorBy) S.f.colorBy = j.colorBy; if (j.workers) S.nWorkers = j.workers;
+    if (j.theme) setTheme(j.theme);
+    if (j.merge) { const m = j.merge, M = S.merge; if (m.sources) M.sources = m.sources; if (m.elig) M.elig = Object.assign(M.elig, m.elig); if (Array.isArray(m.axes) && m.axes.length === M.axes.length) M.axes = m.axes;
+      for (const k of ['targetN', 'stopScore', 'seed', 'outName']) if (m[k] != null) M[k] = m[k]; }
+  } catch (_) { }
+}
+
+// ---------- worker pool ----------
+function workerSource() { return 'const CFG=' + JSON.stringify(CFG) + ';const CORE=(function(CFG){' + $('#core-src').textContent + '})(CFG);' + 'onmessage=function(e){const m=e.data;let s;try{s=CORE.analyzeBuffer(m.buf,m.name);}catch(err){s={file:m.name,error:String(err)};}postMessage({id:m.id,sum:s});};'; }
+async function analyze(queue, onTick) {
+  const url = URL.createObjectURL(new Blob([workerSource()], { type: 'text/javascript' }));
+  const W = Math.max(1, Math.min(8, S.nWorkers | 0)), workers = Array.from({ length: W }, () => new Worker(url));
+  let next = 0, done = 0; const pending = [];
+  const flush = async () => { if (pending.length) { const b = pending.splice(0); await idb.putMany(b); } };
+  await Promise.all(workers.map(async w => {
+    while (!S.cancel) {
+      const i = next++; if (i >= queue.length) break; const e = queue[i];
+      try {
+        const f = await getFile(e), buf = await f.arrayBuffer();
+        e.sum = await new Promise((res, rej) => { w.onmessage = ev => res(ev.data.sum); w.onerror = ev => rej(new Error(ev.message || 'worker')); w.postMessage({ id: i, name: e.name, buf }, [buf]); });
+      } catch (err) { e.sum = { file: e.name, error: String(err && err.message || err) }; }
+      if (!e.sum.error) pending.push([e.cacheKey, e.sum]);
+      done++; onTick(done, queue.length); if (pending.length >= 25) await flush();
+    }
+  }));
+  workers.forEach(w => w.terminate()); URL.revokeObjectURL(url); await flush();
+}
+
+// ---------- ingest (shared by the File System Access path, the read-only path and tests) ----------
+async function ingest(rootName, items, rootHandle) {
+  if (S.loading) { alert('Đang nạp dữ liệu, hãy đợi hoặc bấm Huỷ.'); return; }
+  S.entries = S.entries.filter(e => e.root !== rootName); S.roots = S.roots.filter(r => r.name !== rootName);
+  S.roots.push({ name: rootName, handle: rootHandle || null });
+  const entries = items.map(it => ({ id: S.nextId++, root: rootName, rel: it.rel, name: it.name, parent: it.parent || null, fileHandle: it.fileHandle || null, getFile: it.getFile || null, size: it.size, mtime: it.mtime, sum: null, flags: [],
+    cacheKey: rootName + '|' + it.rel + '|' + it.size + '|' + it.mtime + '|v' + CFG.VERSION }));
+  S.entries.push(...entries);
+  const hit = await idb.getMany(entries.map(e => e.cacheKey)); let cached = 0;
+  for (const e of entries) { const s = hit.get(e.cacheKey); if (s) { e.sum = s; cached++; } }
+  const queue = entries.filter(e => !e.sum);
+  S.f.sources.add(rootName); S.cancel = false;
+  const t0 = performance.now(); let lastRender = 0;
+  S.loading = { total: entries.length, done: cached, cached, t0 };
+  const tick = (done, tot) => {
+    S.loading.done = cached + done; const el = (performance.now() - t0) / 1000, rate = done / Math.max(el, 0.001), eta = rate > 0 ? (tot - done) / rate : 0;
+    showLoad('Đã phân tích ' + (cached + done) + '/' + entries.length + ' file (' + cached + ' lấy từ bộ nhớ đệm) • ' + rate.toFixed(1) + ' file/s • còn ~' + Math.ceil(eta) + ' s', (cached + done) / entries.length);
+    if (performance.now() - lastRender > 2500) { lastRender = performance.now(); recomputeFlags(); syncFilterSets(); renderAllNow(); }
+  };
+  showLoad('Đang đọc ' + queue.length + ' file mới (' + cached + ' đã có trong bộ nhớ đệm)…', cached / Math.max(1, entries.length));
+  try { if (queue.length) await analyze(queue, tick); } finally { S.loading = null; }
+  for (const e of entries) if (!e.sum) e.sum = { file: e.name, error: 'chưa phân tích (đã huỷ)' };
+  syncFilterSets(); recomputeFlags(); hideLoad(); renderAllNow();
+}
+function syncFilterSets() { if (!S.f.knownTypes) S.f.knownTypes = new Set(); for (const t of typesPresent()) { if (!S.f.knownTypes.has(t)) { S.f.knownTypes.add(t); S.f.types.add(t); } } for (const s of sources()) S.f.sources.add(s); }
+function showLoad(text, frac) { const b = $('#loadbar'); b.hidden = false; $('#loadtxt').textContent = text; $('#loadprog').value = frac; }
+function hideLoad() { $('#loadbar').hidden = true; }
+
+// ---------- folder access ----------
+const FILE_RE = /^traj_ob\d+_.*\.csv$/i;
+async function scanDir(dir, rel, out, depth) {
+  for await (const [name, hnd] of dir.entries()) {
+    if (hnd.kind === 'directory') { if (depth < 2 && !name.startsWith('_') && !name.startsWith('.')) await scanDir(hnd, rel ? rel + '/' + name : name, out, depth + 1); }
+    else if (FILE_RE.test(name)) { const f = await hnd.getFile(); out.push({ rel: rel ? rel + '/' + name : name, name, parent: dir, fileHandle: hnd, size: f.size, mtime: f.lastModified }); }
+  }
+}
+async function openHandle(handle) {
+  if (handle.requestPermission) { const p = await handle.requestPermission({ mode: 'readwrite' }); if (p !== 'granted') { alert('Cần cấp quyền đọc/ghi để mở thư mục.'); return; } }
+  showLoad('Đang quét thư mục ' + handle.name + '…', 0); const items = []; await scanDir(handle, '', items, 0);
+  if (!items.length) { hideLoad(); alert('Không tìm thấy file traj_obXX_*.csv trong ' + handle.name + '. Hãy chọn thư mục dataset (chứa các thư mục ob_type_XX).'); return; }
+  try { await idb.putHandle(handle.name, handle); } catch (_) { }
+  await ingest(handle.name, items, handle);
+}
+async function pickDirectory() {
+  if (!window.showDirectoryPicker) { alert('Trình duyệt này không có File System Access API. Dùng Chrome/Edge, hoặc nút "Nạp thư mục (chỉ đọc)".'); return; }
+  try { await openHandle(await showDirectoryPicker({ mode: 'readwrite', id: 'dsinspector' })); } catch (err) { if (err.name !== 'AbortError') alert('Lỗi mở thư mục: ' + err.message); }
+}
+async function recentDialog() {
+  const dlg = $('#confirm'); let list = []; try { list = await idb.allHandles(); } catch (_) { }
+  dlg.replaceChildren(h('h3', { text: 'Thư mục đã mở gần đây' }), list.length ? h('ul', { class: 'flist' }, list.sort((a, b) => b.at - a.at).map(r => h('li', {}, h('button', { class: 'btn', onclick: async () => { dlg.close(); try { await openHandle(r.handle); } catch (err) { alert('Không mở lại được: ' + err.message); } } }, r.name), ' ', h('span', { class: 'muted', text: new Date(r.at).toLocaleString('vi-VN') })))) : h('p', { class: 'muted', text: 'Chưa có thư mục nào.' }),
+    h('div', { class: 'arow' }, h('button', { class: 'btn', onclick: () => dlg.close() }, 'Đóng'))); dlg.showModal();
+}
+async function fallbackPick(ev) {
+  const files = Array.from(ev.target.files).filter(f => FILE_RE.test(f.name) && !/\/_/.test(f.webkitRelativePath)); if (!files.length) { alert('Không thấy file traj_obXX_*.csv.'); return; }
+  const root = files[0].webkitRelativePath.split('/')[0];
+  await ingest(root, files.map(f => ({ rel: f.webkitRelativePath.split('/').slice(1).join('/'), name: f.name, size: f.size, mtime: f.lastModified, getFile: async () => f })), null);
+  ev.target.value = '';
+}
+
+// ---------- filter bar ----------
+const COLORBY = [['type', 'Loại quỹ đạo'], ['source', 'Nguồn (thư mục)'], ['date', 'Ngày thu'], ['flag', 'Bình thường / gắn cờ']];
+function renderFilters() {
+  const bar = $('#filters'), types = typesPresent(), srcs = sources();
+  const chip = (label, on, color, fn) => h('button', { class: 'fchip' + (on ? ' on' : ''), 'aria-pressed': on, onclick: fn }, h('span', { class: 'sw', style: 'background:' + color }), label);
+  const gs = groupSpec();
+  setKids(bar,
+    h('div', { class: 'fg' }, h('span', { class: 'fl', text: 'Quỹ đạo' }), types.map(t => chip(t + ' ' + (TYPE_NAMES[t] || ''), S.f.types.has(t), P.series[(t - 1) % P.series.length], () => { S.f.types.has(t) ? S.f.types.delete(t) : S.f.types.add(t); renderAll(); }))),
+    srcs.length > 1 ? h('div', { class: 'fg' }, h('span', { class: 'fl', text: 'Nguồn' }), srcs.map((s, i) => chip(s, S.f.sources.has(s), P.series[i % P.series.length], () => { S.f.sources.has(s) ? S.f.sources.delete(s) : S.f.sources.add(s); renderAll(); }))) : null,
+    h('label', { class: 'fg' }, h('span', { class: 'fl', text: 'Phạm vi mẫu' }), (() => { const s = h('select', { class: 'sel' }, h('option', { value: 'core', text: 'Chỉ đoạn bay (loại cất/hạ cánh)' }), h('option', { value: 'all', text: 'Toàn bộ file' })); s.value = S.f.scope; s.onchange = () => { S.f.scope = s.value; saveSettings(); renderAll(); }; return s; })()),
+    h('label', { class: 'fg' }, h('span', { class: 'fl', text: 'Tô màu theo' }), (() => { const s = h('select', { class: 'sel' }, COLORBY.map(([v, l]) => h('option', { value: v, text: l }))); s.value = S.f.colorBy; s.onchange = () => { S.f.colorBy = s.value; saveSettings(); renderAll(); }; return s; })()),
+    h('label', { class: 'fg' }, h('span', { class: 'fl', text: 'Trục đếm (hist theo mẫu)' }), (() => { const s = h('select', { class: 'sel' }, h('option', { value: 'lin', text: 'Tuyến tính' }), h('option', { value: 'log', text: 'Log (thấy đuôi hiếm)' })); s.value = S.f.ylog ? 'log' : 'lin'; s.onchange = () => { S.f.ylog = s.value === 'log'; renderAll(); }; return s; })()),
+    h('label', { class: 'fg' }, h('input', { type: 'checkbox', checked: S.f.hideFlagged, onchange: ev => { S.f.hideFlagged = ev.target.checked; renderAll(); } }), ' Ẩn file gắn cờ khỏi mọi biểu đồ (xem dataset sau khi lọc)'));
+}
+
+// ---------- render orchestration ----------
+let rafId = 0;
+function renderAll() { if (rafId) return; rafId = requestAnimationFrame(() => { rafId = 0; renderAllNow(); }); }
+function renderAllNow() {
+  const has = S.entries.length > 0; $('#empty').hidden = has; $('#main').hidden = !has; $('#filters').hidden = !has; $('#nav').hidden = !has; if (!has) return;
+  saveSettings(); renderFilters(); renderOverview(); renderRules(); renderMerge(); for (const c of CARDS) renderCard(c); renderFiles();
+}
+
+// ---------- init ----------
+function init() {
+  setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); loadSettings();
+  defineCards(); buildSkeleton();
+  $('#btnOpen').onclick = pickDirectory; $('#btnRecent').onclick = recentDialog; $('#fallback').addEventListener('change', fallbackPick);
+  $('#btnFallback').onclick = () => $('#fallback').click();
+  $('#btnCancel').onclick = () => { S.cancel = true; };
+  $('#btnTheme').onclick = () => { setTheme(themeName === 'dark' ? 'light' : 'dark'); saveSettings(); renderAll(); };
+  $('#btnPrint').onclick = () => window.print();
+  const wk = $('#workers'); wk.value = S.nWorkers; wk.onchange = () => { S.nWorkers = Math.max(1, Math.min(8, parseInt(wk.value) || 1)); wk.value = S.nWorkers; saveSettings(); };
+  if (!window.showDirectoryPicker) { $('#btnOpen').disabled = true; $('#btnOpen').title = 'Trình duyệt không hỗ trợ File System Access API'; $('#nofs').hidden = false; }
+  let lastW = 0, tmr = 0; new ResizeObserver(() => { const w = $('#main').clientWidth; if (Math.abs(w - lastW) > 8) { lastW = w; clearTimeout(tmr); tmr = setTimeout(() => { if (S.entries.length) for (const c of CARDS) renderCard(c); }, 180); } }).observe($('#main'));
+  window.DatasetInspector = { ingest, S, CORE, renderAllNow, recomputeFlags };
+  renderAllNow();
+}
+document.addEventListener('DOMContentLoaded', init);
+
+</script>
+</body>
+</html>

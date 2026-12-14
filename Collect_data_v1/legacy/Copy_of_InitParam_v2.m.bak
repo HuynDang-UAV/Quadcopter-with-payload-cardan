@@ -1,0 +1,83 @@
+%% Thông số vật lý của x500
+mq      = 2.075;    % [kg] Tổng khối lượng UAV danh định (base + 4 rotors + gimbal)
+l       = L;        % [m] Chiều dài dây treo tải
+g       = 9.81;     % [m/s^2]
+% Moment quán tính của Quadcopter
+Ixx     = 0.0227;   % [kg.m^2]
+Iyy     = 0.0227;   % [kg.m^2]
+Izz     = 0.0420;   % [kg.m^2]
+
+%% Thông số Động cơ (Theo chuẩn PX4 / SDF)
+n_rotors = 4;
+b_coef   = 1.52e-05;
+w_max    = 1000.0;
+w_min    = 150.0;
+mot_del  = 0.0125;
+
+% Cập nhật mảng param (kích thước 15x1)
+param   = [mq; 0; 0; 0; -0.05; l; g; Ixx; Iyy; Izz; n_rotors; b_coef; w_max; w_min; mot_del];
+
+%% Hệ số chuẩn hoá [-1, 1]
+F_max_rotor = b_coef * (w_max^2);
+T_max       = n_rotors * F_max_rotor;
+norm_scale  = 1;
+tau_xy_max  = norm_scale * 2 * F_max_rotor * 0.174;
+tau_z_max   = norm_scale * 2 * F_max_rotor * 0.018;
+
+%% Tham số PX4 (mc_att_control)
+rate_max_rol = deg2rad(220);
+rate_max_pit = deg2rad(220);
+rate_max_yaw = deg2rad(200);
+yaw_weight   = 0.4;
+
+%% Tham số SMC Attitude
+% =============== x_500 ===============
+% k_rol     = 4;       lamda_rol = 15;    phi_rol = 5;
+% k_pit     = 4;       lamda_pit = 15;    phi_pit = 5;
+% k_yaw     = 1.5;     lamda_yaw = 10;    phi_yaw = 3;
+
+% ========== x_500_payload ============
+k_rol     = 15;       lamda_rol = 26;    phi_rol = (0.95*lamda_rol)/sqrt(g/L); % đúng cho đoạn [0.5 - 1] m
+k_pit     = 15;       lamda_pit = 26;    phi_pit = (0.95*lamda_pit)/sqrt(g/L);
+k_yaw     = 1;        lamda_yaw = 2;     phi_yaw = 6;
+
+tau_rol_max_n = 0.8;
+tau_pit_max_n = 0.8;
+tau_yaw_max_n = 0.15;
+
+att_param = [k_rol, lamda_rol, phi_rol, rate_max_rol, tau_rol_max_n, tau_xy_max, 1;
+             k_pit, lamda_pit, phi_pit, rate_max_pit, tau_pit_max_n, tau_xy_max, 1;
+             k_yaw, lamda_yaw, phi_yaw, rate_max_yaw, tau_yaw_max_n, tau_z_max,  yaw_weight];
+
+%% Tham số SMC Position - Cấp độ 1 (Ma trận 3x6: [k, lambda, Phi, v_max, a_max, eta])
+v_max_xy = 3.0;     % [m/s]
+v_max_z  = 2.0;     % [m/s]
+a_max_xy = 2.5;     % [m/s^2] (MPC_ACC_HOR_MAX)
+a_max_z  = 3.0;     % [m/s^2] (MPC_ACC_UP/DOWN_MAX)
+
+k_x   = 1.5;        lamda_x = 2.5;      phi_x = 6;      eta_x = 0.01;         % 1.5 2 6 0.01
+k_y   = 1.5;        lamda_y = 2.5;      phi_y = 6;      eta_y = 0.01;             
+
+% Trục Z
+k_z   = 2.0;        lamda_z = 4;      phi_z = 2;      eta_z = 0.0;
+
+% Tổng hợp ma trận pos_param (3x6)
+pos_param = [k_x, lamda_x, phi_x, v_max_xy, a_max_xy, eta_x;
+             k_y, lamda_y, phi_y, v_max_xy, a_max_xy, eta_y;
+             k_z, lamda_z, phi_z, v_max_z,  a_max_z,  eta_z];
+
+%% Tham số RLS (ROBUST VERSION - HOVER THRUST ESTIMATOR)
+lam        = 10.0;      % Tần số lọc tín hiệu đầu vào H(s) [rad/s]
+lamF       = 0.998;     % Hệ số quên (Tăng lên 0.998 để học chắc chắn hơn)
+P0         = 4.0;       % Ma trận P khởi tạo (giảm nhẹ để tránh nhảy lố)
+mp_max     = 1.0;       % Ngưỡng tải tối đa (Payload max) [kg]
+tau_m      = 0.25;      % LPF làm mịn kết quả mp_hat (0.25s)
+tilt_max   = 0.25;      % [rad] (~14.3 độ; nếu muốn đúng 20 độ thì đặt deg2rad(20) = 0.349)
+reg_min    = 1.0;       % Regressor tối thiểu
+Ts         = 1/50;      % Chu kỳ lấy mẫu (50 Hz)
+err_clip   = 1.5;       % Kẹp sai số tối đa (N). Biến RLS thành Ramp-up khi nằm trên đất
+vz_max_rls = 1.0;       % Khóa nếu leo/hạ quá nhanh (> 1.0 m/s)
+az_max_rls = 2.0;       % Khóa nếu gia tốc Z quá gắt (> 2.0 m/s^2)
+
+% Mảng cfg gọn gàng 11 phần tử
+rls_cfg = [lam, lamF, P0, mp_max, tau_m, tilt_max, reg_min, Ts, err_clip, vz_max_rls, az_max_rls];
