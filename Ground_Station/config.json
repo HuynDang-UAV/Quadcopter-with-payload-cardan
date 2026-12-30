@@ -1,0 +1,66 @@
+{
+  "luu_y": "Đóng app trước khi sửa file này. App tự ghi lại file mỗi khi bạn đổi số trên màn hình.",
+  "che_do": {
+    "demo": 0
+  },
+  "tai_treo": {
+    "L": 1,
+    "mp": 0.8,
+    "lx": 0.1,
+    "ly": 0.1
+  },
+  "dong_hoc": {
+    "v_xy": 10,
+    "a_xy": 3,
+    "v_z": 2,
+    "a_z": 3,
+    "yaw_rate": 45,
+    "h_takeoff": 8
+  },
+  "can_lai": {
+    "stick_v": 5,
+    "stick_acc": 3,
+    "stick_swing": 0.3,
+    "jerk": 10,
+    "key_stick": 0.7
+  },
+  "lo_trinh": {
+    "bay_muot": 1,
+    "quay_mui": 1
+  },
+  "giao_dien": {
+    "joystick": 1,
+    "light": 0,
+    "cua_so_gz": 0
+  },
+  "quy_dao": {
+    "1": [250, 150, 0, 1],
+    "2": [250, 150, 8, 2],
+    "3": [15, 15, 0, 2],
+    "4": [12, 12, 10, 3]
+  },
+  "giai_thich": {
+    "demo": "1: chạy thử app một mình, không cần PX4 và Simulink. 0: bay thật",
+    "L": "chiều dài dây [m]",
+    "mp": "khối lượng tải [kg]",
+    "lx": "lệch điểm treo theo trục x [m]",
+    "ly": "lệch điểm treo theo trục y [m]",
+    "v_xy": "tốc độ ngang tối đa của lộ trình và quỹ đạo [m/s], tốc độ thật tùy hình dạng đường bay",
+    "a_xy": "gia tốc ngang tối đa của lộ trình và quỹ đạo [m/s^2]",
+    "v_z": "tốc độ lên xuống tối đa [m/s]",
+    "a_z": "gia tốc lên xuống tối đa [m/s^2]",
+    "yaw_rate": "tốc độ xoay mũi [độ/s]",
+    "h_takeoff": "độ cao cất cánh [m]",
+    "stick_v": "tốc độ ngang khi đẩy hết cần [m/s]",
+    "stick_acc": "gia tốc và lực hãm của cần [m/s^2]",
+    "stick_swing": "mức giảm lắc của cần. 0: nhạy nhất nhưng tải lắc mạnh, lớn hơn: êm hơn nhưng trôi xa hơn",
+    "jerk": "độ gắt khi đổi gia tốc [m/s^3]",
+    "key_stick": "độ lệch của cần khi lái bằng phím, 1 là hết cần",
+    "bay_muot": "1: bay mượt theo đường cong, 0: bay bám theo các đoạn thẳng nối điểm",
+    "quay_mui": "1: mũi drone hướng theo đường bay (lộ trình và quỹ đạo), 0: mũi giữ nguyên hướng",
+    "joystick": "1: hiện hai cần ảo",
+    "light": "1: nền sáng, 0: nền tối",
+    "cua_so_gz": "1: mở cửa sổ 3D của Gazebo khi khởi động từ app, 0: Gazebo chạy ngầm",
+    "quy_dao": "mã quỹ đạo: [biên độ trước sau A, biên độ trái phải B, chênh lệch độ cao H, số vòng]. 1 số 8 phẳng, 2 đồng hồ cát, 3 vòng tròn hoặc elip, 4 xoắn ốc"
+  }
+}
