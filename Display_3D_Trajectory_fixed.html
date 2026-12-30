@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi" class="dark">
+<html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -16,18 +16,12 @@
 
   <script>
     tailwind.config = {
-      darkMode: 'class',
       theme: {
         extend: {
           fontFamily: {
             sans: ['Inter', 'system-ui', 'sans-serif'],
             mono: ['JetBrains Mono', 'monospace'],
           },
-          colors: {
-            slatebg: '#0b1120',
-            panel: 'rgba(15, 23, 42, 0.86)',
-            panelborder: 'rgba(51, 65, 85, 0.75)',
-          }
         }
       }
     };
@@ -36,6 +30,11 @@
   <style>
     * {
       box-sizing: border-box;
+    }
+    /* --hdr-bottom được cập nhật theo chiều cao thật của thanh tiêu đề (1 hoặc 2 dòng) */
+    #left-panel, #right-panel, #plots-panel { top: calc(var(--hdr-bottom, 56px) + 8px); }
+    #plot-body { grid-auto-rows: max-content; }
+    button, label, canvas, h1, h2 {
       user-select: none;
       -webkit-user-select: none;
     }
@@ -45,8 +44,8 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background-color: #0b1120;
-      color: #e2e8f0;
+      background-color: #eef2f7;
+      color: #0f172a;
       font-family: 'Inter', sans-serif;
     }
     #canvas-container {
@@ -64,11 +63,11 @@
       outline: none;
     }
     .glass-panel {
-      background: rgba(15, 23, 42, 0.84);
+      background: rgba(255, 255, 255, 0.94);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
-      border: 1px solid rgba(51, 65, 85, 0.75);
-      box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.55);
+      border: 1px solid #cbd5e1;
+      box-shadow: 0 6px 18px -6px rgba(15, 23, 42, 0.22);
     }
     /* Custom thin scrollbars for side panels */
     .custom-scroll::-webkit-scrollbar {
@@ -76,15 +75,15 @@
       height: 5px;
     }
     .custom-scroll::-webkit-scrollbar-track {
-      background: rgba(15, 23, 42, 0.4);
+      background: #eef2f7;
       border-radius: 9999px;
     }
     .custom-scroll::-webkit-scrollbar-thumb {
-      background: rgba(71, 85, 105, 0.8);
+      background: #b6c2d1;
       border-radius: 9999px;
     }
     .custom-scroll::-webkit-scrollbar-thumb:hover {
-      background: rgba(100, 116, 139, 1);
+      background: #8797ab;
     }
     /* Custom range sliders */
     input[type="range"] {
@@ -96,7 +95,7 @@
     input[type="range"]::-webkit-slider-runnable-track {
       height: 5px;
       border-radius: 9999px;
-      background: rgba(51, 65, 85, 0.9);
+      background: #cbd5e1;
     }
     input[type="range"]::-webkit-slider-thumb {
       -webkit-appearance: none;
@@ -104,15 +103,15 @@
       width: 14px;
       height: 14px;
       border-radius: 50%;
-      background: #38bdf8;
-      border: 2px solid #0f172a;
+      background: #0284c7;
+      border: 2px solid #ffffff;
       margin-top: -4.5px;
-      box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
       transition: transform 0.12s ease;
     }
     input[type="range"]::-webkit-slider-thumb:hover {
       transform: scale(1.18);
-      background: #7dd3fc;
+      background: #0369a1;
     }
   </style>
 </head>
@@ -122,15 +121,15 @@
   <div id="canvas-container"></div>
 
   <!-- Fullscreen Drag & Drop Overlay -->
-  <div id="drop-overlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/85 backdrop-blur-md border-4 border-dashed border-sky-400 rounded-2xl m-4 pointer-events-none">
-    <div class="text-center p-8 rounded-2xl bg-slate-900/90 border border-sky-500/40 shadow-2xl">
-      <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-sky-500/20 text-sky-400 flex items-center justify-center">
+  <div id="drop-overlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-white backdrop-blur-md border-4 border-dashed border-sky-400 rounded-2xl m-4 pointer-events-none">
+    <div class="text-center p-8 rounded-2xl bg-white border border-sky-500/40 shadow-2xl">
+      <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-sky-500/20 text-sky-700 flex items-center justify-center">
         <svg class="w-9 h-9" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
         </svg>
       </div>
-      <h2 class="text-xl font-bold text-white mb-1">Thả file .CSV vào đây để phân tích</h2>
-      <p class="text-sm text-slate-400">Hỗ trợ log Simulink mới (52 cột: pay_*, tcn_*, pos_sp_*, tau_*) và dataset cũ 32–33 cột</p>
+      <h2 class="text-xl font-bold text-slate-900 mb-1">Thả file .CSV vào đây để phân tích</h2>
+      <p class="text-sm text-slate-600">Thả kèm tệp .json cùng tên để hiện đúng tên cấu hình TCN. Hỗ trợ log Simulink 52 cột và dataset 32–33 cột.</p>
     </div>
   </div>
 
@@ -148,26 +147,26 @@
           </svg>
         </div>
         <div>
-          <h1 class="text-sm font-bold text-slate-100 leading-tight tracking-tight">UAV &amp; Payload 3D Analyzer</h1>
-          <p class="text-[11px] text-slate-400 leading-tight hidden sm:block">Hệ quy chiếu NED / Body FRD • PX4-Gazebo Dataset</p>
+          <h1 class="text-sm font-bold text-slate-900 leading-tight tracking-tight">UAV &amp; Payload 3D Analyzer</h1>
+          <p class="text-[11px] text-slate-600 leading-tight hidden sm:block">Hệ quy chiếu NED / Body FRD • PX4-Gazebo Dataset</p>
         </div>
       </div>
 
-      <div class="h-6 w-px bg-slate-700/80 hidden sm:block"></div>
+      <div class="h-6 w-px bg-slate-200 hidden sm:block"></div>
 
       <!-- CSV File Upload Button -->
-      <label for="csv-file-input" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 active:bg-sky-600 text-slate-950 font-semibold text-xs transition shadow-md shadow-sky-500/20">
-        <span>📂 Mở file .CSV</span>
+      <label for="csv-file-input" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white font-semibold text-xs transition shadow-md shadow-sky-500/20">
+        <span title="Có thể chọn cùng lúc tệp .csv và .json cùng tên">📂 Mở log (.csv + .json)</span>
       </label>
-      <input id="csv-file-input" type="file" accept=".csv,text/csv" class="hidden" />
+      <input id="csv-file-input" type="file" accept=".csv,.json,text/csv" multiple class="hidden" />
 
-      <button id="btn-load-sample" title="Nạp lại dữ liệu mẫu Lemniscate 3D" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium transition">
+      <button id="btn-load-sample" title="Nạp lại dữ liệu mẫu Lemniscate 3D" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-medium transition">
         Dữ liệu mẫu
       </button>
 
       <!-- Loaded Filename Badge -->
-      <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-700/80 text-xs font-mono text-sky-300 max-w-[220px] sm:max-w-[280px] truncate" id="badge-filename" title="Tên file đang hiển thị">
-        <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+      <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-xs font-mono text-sky-700 max-w-[220px] sm:max-w-[280px] truncate" id="badge-filename" title="Tên file đang hiển thị">
+        <span class="w-2 h-2 rounded-full bg-emerald-600 shrink-0"></span>
         <span id="filename-text" class="truncate">sample_lemniscate_3d.csv</span>
       </div>
     </div>
@@ -175,152 +174,153 @@
     <!-- Right: Episode Summary Pills + Panel Toggles -->
     <div class="flex items-center gap-1.5 flex-wrap">
       <div class="hidden xl:flex items-center gap-1.5 text-[11px] font-mono">
-        <span class="px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300">
-          m<sub>p</sub>: <strong id="sum-mp" class="text-amber-400">0.45 kg</strong>
+        <span class="px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700">
+          m<sub>p</sub>: <strong id="sum-mp" class="text-amber-700">0,45 kg</strong>
         </span>
-        <span class="px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300">
-          L: <strong id="sum-l" class="text-sky-400">0.80 m</strong>
+        <span class="px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700">
+          L: <strong id="sum-l" class="text-sky-700">0,80 m</strong>
         </span>
-        <span class="px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300">
-          T: <strong id="sum-dur" class="text-slate-100">40.0 s</strong>
+        <span class="px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700">
+          T: <strong id="sum-dur" class="text-slate-900">40,0 s</strong>
         </span>
-        <span class="px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300">
-          Mẫu: <strong id="sum-samples" class="text-slate-100">2001</strong>
+        <span class="px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700">
+          Mẫu: <strong id="sum-samples" class="text-slate-900">2001</strong>
         </span>
-        <span class="px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300">
-          Lắc Max: <strong id="sum-max-swing" class="text-rose-400">0.0°</strong>
+        <span class="px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700">
+          <span title="Chỉ tính khi tải đã rời đất">Lắc lớn nhất</span>: <strong id="sum-max-swing" class="text-rose-700">0,0°</strong>
         </span>
-        <span id="pill-err" class="hidden px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300" title="RMS sai số vị trí xy so với pos_sp trong pha bay quỹ đạo">
-          e<sub>xy</sub> RMS: <strong id="sum-err" class="text-lime-400">0.00 m</strong>
+        <span id="pill-tcn" class="px-2 py-1 rounded-lg border font-semibold">Bù TCN: —</span>
+        <span id="pill-err" class="hidden px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700" title="RMS sai số vị trí xy so với pos_sp trong pha bay quỹ đạo">
+          e<sub>xy</sub> RMS: <strong id="sum-err" class="text-lime-700">0,00 m</strong>
         </span>
       </div>
 
       <!-- Mobile/Compact Panel Toggle Buttons -->
-      <button id="toggle-plots-panel" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium" title="Biểu đồ từng tín hiệu (phím P)">
+      <button id="toggle-plots-panel" class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-medium" title="Biểu đồ từng tín hiệu (phím P)">
         📈 Biểu đồ [P]
       </button>
-      <button id="toggle-left-panel" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium" title="Ẩn/Hiện bảng điều khiển trái">
+      <button id="toggle-left-panel" class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-medium" title="Ẩn/Hiện bảng điều khiển trái">
         ⚙️ Lớp 3D
       </button>
-      <button id="toggle-right-panel" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium" title="Ẩn/Hiện bảng thông số phải">
+      <button id="toggle-right-panel" class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-medium" title="Ẩn/Hiện bảng thông số phải">
         📊 Thông số
       </button>
     </div>
   </header>
 
   <!-- LEFT COLLAPSIBLE PANEL: 3D LAYERS, KINEMATICS & CAMERA CONTROLS -->
-  <aside id="left-panel" class="fixed top-16 left-2.5 bottom-36 z-20 w-72 max-w-[calc(100vw-1.25rem)] glass-panel rounded-xl p-3.5 overflow-y-auto custom-scroll flex flex-col gap-3.5 transition-transform duration-200">
+  <aside id="left-panel" class="fixed left-2.5 bottom-36 z-20 w-72 max-w-[calc(100vw-1.25rem)] glass-panel rounded-xl p-3.5 overflow-y-auto custom-scroll flex flex-col gap-3.5 transition-transform duration-200">
     
     <!-- Section 1: Camera Tracking & View Presets -->
     <div>
       <div class="flex items-center justify-between mb-2">
-        <h2 class="text-xs font-bold uppercase tracking-wider text-sky-400">🎥 Chế độ Camera</h2>
-        <button id="btn-reset-view" class="text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 font-mono" title="Phím tắt: R">Reset [R]</button>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-sky-700">🎥 Chế độ Camera</h2>
+        <button id="btn-reset-view" class="text-[11px] px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-mono" title="Phím tắt: R">Reset [R]</button>
       </div>
       <div class="grid grid-cols-3 gap-1.5 mb-2">
-        <button data-cam-mode="free" class="cam-mode-btn px-2 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition">
+        <button data-cam-mode="free" class="cam-mode-btn px-2 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white transition">
           Tự do
         </button>
-        <button data-cam-mode="uav" class="cam-mode-btn px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+        <button data-cam-mode="uav" class="cam-mode-btn px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition">
           Bám UAV
         </button>
-        <button data-cam-mode="payload" class="cam-mode-btn px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+        <button data-cam-mode="payload" class="cam-mode-btn px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition">
           Bám Tải
         </button>
       </div>
 
       <div class="grid grid-cols-3 gap-1.5">
-        <button data-view-preset="iso" class="view-preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition">
+        <button data-view-preset="iso" class="view-preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 transition">
           3D Iso [1]
         </button>
-        <button data-view-preset="top" class="view-preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition">
+        <button data-view-preset="top" class="view-preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 transition">
           Trên [2]
         </button>
-        <button data-view-preset="side" class="view-preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition">
+        <button data-view-preset="side" class="view-preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 transition">
           Ngang [3]
         </button>
       </div>
     </div>
 
-    <div class="h-px bg-slate-800"></div>
+    <div class="h-px bg-slate-100"></div>
 
     <!-- Section 2: 3D Visualization Layers -->
     <div>
-      <h2 class="text-xs font-bold uppercase tracking-wider text-sky-400 mb-2">🧩 Lớp hiển thị 3D</h2>
+      <h2 class="text-xs font-bold uppercase tracking-wider text-sky-700 mb-2">🧩 Lớp hiển thị 3D</h2>
       <div class="space-y-2 text-xs">
-        <label class="flex items-center justify-between cursor-pointer hover:text-white">
+        <label class="flex items-center justify-between cursor-pointer hover:text-slate-950">
           <span class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 inline-block"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span>
             Quỹ đạo toàn phần UAV
           </span>
-          <input id="chk-uav-traj" type="checkbox" checked class="w-4 h-4 rounded accent-sky-400 cursor-pointer" />
+          <input id="chk-uav-traj" type="checkbox" checked class="w-4 h-4 rounded accent-sky-600 cursor-pointer" />
         </label>
 
-        <label class="flex items-center justify-between cursor-pointer hover:text-white">
+        <label class="flex items-center justify-between cursor-pointer hover:text-slate-950">
           <span class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-orange-600 inline-block"></span>
             Quỹ đạo toàn phần Tải treo
           </span>
-          <input id="chk-pay-traj" type="checkbox" checked class="w-4 h-4 rounded accent-amber-400 cursor-pointer" />
+          <input id="chk-pay-traj" type="checkbox" checked class="w-4 h-4 rounded accent-amber-600 cursor-pointer" />
         </label>
 
-        <label class="flex items-center justify-between cursor-pointer hover:text-white">
+        <label class="flex items-center justify-between cursor-pointer hover:text-slate-950">
           <span class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-fuchsia-400 inline-block"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-fuchsia-600 inline-block"></span>
             Vệt lắc gần đây (Trail)
           </span>
-          <input id="chk-trail" type="checkbox" checked class="w-4 h-4 rounded accent-fuchsia-400 cursor-pointer" />
+          <input id="chk-trail" type="checkbox" checked class="w-4 h-4 rounded accent-fuchsia-600 cursor-pointer" />
         </label>
 
-        <label class="flex items-center justify-between cursor-pointer hover:text-white">
+        <label class="flex items-center justify-between cursor-pointer hover:text-slate-950">
           <span class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span>
             Dây dọi thẳng đứng &amp; góc lệch
           </span>
-          <input id="chk-plumb" type="checkbox" checked class="w-4 h-4 rounded accent-emerald-400 cursor-pointer" />
+          <input id="chk-plumb" type="checkbox" checked class="w-4 h-4 rounded accent-emerald-600 cursor-pointer" />
         </label>
 
-        <label class="flex items-center justify-between cursor-pointer hover:text-white">
+        <label class="flex items-center justify-between cursor-pointer hover:text-slate-950">
           <span class="flex items-center gap-2">
             <span class="w-2.5 h-2.5 rounded-full bg-slate-400 inline-block"></span>
             Hình chiếu xuống mặt đất
           </span>
-          <input id="chk-ground-proj" type="checkbox" checked class="w-4 h-4 rounded accent-sky-400 cursor-pointer" />
+          <input id="chk-ground-proj" type="checkbox" checked class="w-4 h-4 rounded accent-sky-600 cursor-pointer" />
         </label>
 
-        <label class="flex items-center justify-between cursor-pointer hover:text-white">
+        <label class="flex items-center justify-between cursor-pointer hover:text-slate-950">
           <span class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-rose-400 inline-block"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-rose-600 inline-block"></span>
             Hệ trục tọa độ thân (FRD)
           </span>
-          <input id="chk-body-axes" type="checkbox" checked class="w-4 h-4 rounded accent-rose-400 cursor-pointer" />
+          <input id="chk-body-axes" type="checkbox" checked class="w-4 h-4 rounded accent-rose-600 cursor-pointer" />
         </label>
 
-        <label class="flex items-center justify-between cursor-pointer hover:text-white">
+        <label class="flex items-center justify-between cursor-pointer hover:text-slate-950">
           <span class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-indigo-400 inline-block"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-indigo-600 inline-block"></span>
             Tô màu quỹ đạo UAV theo tốc độ
           </span>
-          <input id="chk-speed-color" type="checkbox" class="w-4 h-4 rounded accent-indigo-400 cursor-pointer" />
+          <input id="chk-speed-color" type="checkbox" class="w-4 h-4 rounded accent-indigo-600 cursor-pointer" />
         </label>
 
-        <label id="lbl-ref-traj" class="flex items-center justify-between cursor-pointer hover:text-white">
+        <label id="lbl-ref-traj" class="flex items-center justify-between cursor-pointer hover:text-slate-950">
           <span class="flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-lime-400 inline-block"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-green-700 inline-block"></span>
             Quỹ đạo tham chiếu (pos_sp) &amp; sai số
           </span>
-          <input id="chk-ref-traj" type="checkbox" checked class="w-4 h-4 rounded accent-lime-400 cursor-pointer" />
+          <input id="chk-ref-traj" type="checkbox" checked class="w-4 h-4 rounded accent-lime-600 cursor-pointer" />
         </label>
       </div>
 
       <!-- Trail Duration Slider -->
-      <div class="mt-3 pt-2.5 border-t border-slate-800/90">
+      <div class="mt-3 pt-2.5 border-t border-slate-200">
         <div class="flex items-center justify-between text-xs mb-1">
-          <span class="text-slate-300">Độ dài vệt gần đây:</span>
-          <span id="trail-dur-label" class="font-mono font-semibold text-fuchsia-300">4.0 s</span>
+          <span class="text-slate-700">Độ dài vệt gần đây:</span>
+          <span id="trail-dur-label" class="font-mono font-semibold text-fuchsia-700">4,0 s</span>
         </div>
         <input id="slider-trail-dur" type="range" min="1" max="16" step="0.5" value="4.0" class="w-full" />
-        <div class="flex justify-between text-[10px] text-slate-500 font-mono mt-0.5">
+        <div class="flex justify-between text-[11px] text-slate-500 font-mono mt-0.5">
           <span>1s</span>
           <span>5s</span>
           <span>10s</span>
@@ -329,214 +329,214 @@
       </div>
 
       <!-- Payload Sphere Scale Toggle -->
-      <div class="mt-3 pt-2.5 border-t border-slate-800/90">
-        <span class="text-xs text-slate-300 block mb-1.5">Kích thước quả cầu tải:</span>
+      <div class="mt-3 pt-2.5 border-t border-slate-200">
+        <span class="text-xs text-slate-700 block mb-1.5">Kích thước quả cầu tải:</span>
         <div class="grid grid-cols-2 gap-1.5">
-          <button id="btn-scale-enhanced" class="px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-500 text-slate-950 transition">
-            Dễ nhìn (2.5x)
+          <button id="btn-scale-enhanced" class="px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-600 text-white transition">
+            Dễ nhìn (2,5x)
           </button>
-          <button id="btn-scale-true" class="px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+          <button id="btn-scale-true" class="px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition">
             Thực tế (5cm)
           </button>
         </div>
       </div>
     </div>
 
-    <div class="h-px bg-slate-800"></div>
+    <div class="h-px bg-slate-100"></div>
 
     <!-- Section 3: Kinematics Settings -->
     <div>
-      <h2 class="text-xs font-bold uppercase tracking-wider text-sky-400 mb-2">📐 Hiệu chỉnh động học</h2>
-      <label class="flex items-center justify-between cursor-pointer text-xs text-slate-300 hover:text-white mb-2">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-sky-700 mb-2">📐 Hiệu chỉnh động học</h2>
+      <label class="flex items-center justify-between cursor-pointer text-xs text-slate-700 hover:text-slate-950 mb-2">
         <span>Đảo dấu α/β (Invert Cardan)</span>
-        <input id="chk-invert-cardan" type="checkbox" class="w-4 h-4 rounded accent-sky-400 cursor-pointer" />
+        <input id="chk-invert-cardan" type="checkbox" class="w-4 h-4 rounded accent-sky-600 cursor-pointer" />
       </label>
       <div class="flex items-center justify-between text-xs">
-        <label for="input-lz" class="text-slate-300">Độ lệch gimbal l<sub>z</sub> [m]:</label>
-        <input id="input-lz" type="number" step="0.01" value="0.00" class="w-20 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 font-mono text-right text-slate-100 focus:outline-none focus:border-sky-400" />
+        <label for="input-lz" class="text-slate-700">Độ lệch gimbal l<sub>z</sub> [m]:</label>
+        <input id="input-lz" type="number" step="0.01" value="0.05" class="w-20 px-2 py-1 rounded-lg bg-white border border-slate-300 font-mono text-right text-slate-900 focus:outline-none focus:border-sky-400" />
       </div>
     </div>
 
     <!-- Mouse/Touch Controls Legend -->
-    <div class="mt-auto p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 text-[11px] text-slate-400 leading-relaxed">
-      <div class="font-semibold text-slate-300 mb-1">🖱️ Điều khiển 3D tự do:</div>
-      <div>• <span class="text-slate-200">Chuột trái / 1 ngón:</span> Xoay góc nhìn</div>
-      <div>• <span class="text-slate-200">Cuộn chuột / Chụm:</span> Phóng to / Thu nhỏ</div>
-      <div>• <span class="text-slate-200">Chuột phải / Shift+Kéo:</span> Di chuyển (Pan)</div>
-      <div>• <span class="text-slate-200">Phím Space / ← →:</span> Phát &amp; tua từng khung</div>
+    <div class="mt-auto p-2.5 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
+      <div class="font-semibold text-slate-700 mb-1">🖱️ Điều khiển 3D tự do:</div>
+      <div>• <span class="text-slate-800">Chuột trái / 1 ngón:</span> Xoay góc nhìn</div>
+      <div>• <span class="text-slate-800">Cuộn chuột / Chụm:</span> Phóng to / Thu nhỏ</div>
+      <div>• <span class="text-slate-800">Chuột phải / Shift+Kéo:</span> Di chuyển (Pan)</div>
+      <div>• <span class="text-slate-800">Phím Space / ← →:</span> Phát &amp; tua từng khung</div>
     </div>
   </aside>
 
   <!-- RIGHT COLLAPSIBLE PANEL: LIVE TELEMETRY -->
-  <aside id="right-panel" class="fixed top-16 right-2.5 bottom-36 z-20 w-72 max-w-[calc(100vw-1.25rem)] glass-panel rounded-xl p-3.5 overflow-y-auto custom-scroll flex flex-col gap-3 transition-transform duration-200">
+  <aside id="right-panel" class="fixed right-2.5 bottom-36 z-20 w-72 max-w-[calc(100vw-1.25rem)] glass-panel rounded-xl p-3.5 overflow-y-auto custom-scroll flex flex-col gap-3 transition-transform duration-200">
     <div class="flex items-center justify-between">
-      <h2 class="text-xs font-bold uppercase tracking-wider text-sky-400">📡 Thông số tức thời</h2>
-      <span id="tel-frame-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">#0 / 2000</span>
+      <h2 class="text-xs font-bold uppercase tracking-wider text-sky-700">📡 Thông số tức thời</h2>
+      <span id="tel-frame-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300">#0 / 2000</span>
     </div>
 
     <!-- Time & Swing Highlight Card -->
-    <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-700/80">
+    <div class="p-3 rounded-xl bg-white border border-slate-300">
       <div class="flex items-baseline justify-between mb-1">
-        <span class="text-xs text-slate-400">Thời gian mô phỏng</span>
-        <span id="tel-time" class="text-base font-bold font-mono text-white">0.000 s</span>
+        <span class="text-xs text-slate-600">Thời gian mô phỏng</span>
+        <span id="tel-time" class="text-base font-bold font-mono text-slate-900">0,000 s</span>
       </div>
-      <div class="h-px bg-slate-800 my-2"></div>
+      <div class="h-px bg-slate-100 my-2"></div>
       <div class="flex items-baseline justify-between mb-1">
-        <span class="text-xs text-slate-300 font-medium">Góc lắc thực θ<sub>swing</sub></span>
-        <span id="tel-swing" class="text-lg font-bold font-mono text-emerald-400">0.00°</span>
+        <span class="text-xs text-slate-700 font-medium">Góc lắc thực θ<sub>swing</sub></span>
+        <span id="tel-swing" class="text-lg font-bold font-mono text-emerald-700">0,00°</span>
       </div>
       <!-- Swing Severity Bar -->
-      <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden mt-1">
-        <div id="tel-swing-bar" class="h-full bg-emerald-400 transition-all duration-75" style="width: 0%;"></div>
+      <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden mt-1">
+        <div id="tel-swing-bar" class="h-full bg-emerald-600 transition-all duration-75" style="width: 0%;"></div>
       </div>
       <div class="flex items-baseline justify-between mt-2 text-xs">
-        <span class="text-slate-400">Độ lệch ngang tải</span>
-        <span id="tel-lag" class="font-mono font-semibold text-amber-300">0.000 m</span>
+        <span class="text-slate-600">Độ lệch ngang tải</span>
+        <span id="tel-lag" class="font-mono font-semibold text-amber-700">0,000 m</span>
       </div>
     </div>
 
     <!-- UAV Position NED -->
-    <div class="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
-      <div class="text-[11px] font-semibold uppercase tracking-wider text-cyan-400 mb-1.5">Vị trí UAV (Hệ NED)</div>
+    <div class="p-2.5 rounded-xl bg-white border border-slate-200">
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-cyan-700 mb-1.5">Vị trí UAV (Hệ NED)</div>
       <div class="grid grid-cols-3 gap-1.5 text-center font-mono">
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">North (X)</div>
-          <div id="tel-pos-n" class="text-xs font-semibold text-slate-100 mt-0.5">0.00</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">North (X)</div>
+          <div id="tel-pos-n" class="text-xs font-semibold text-slate-900 mt-0.5">0.00</div>
         </div>
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">East (Y)</div>
-          <div id="tel-pos-e" class="text-xs font-semibold text-slate-100 mt-0.5">0.00</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">East (Y)</div>
+          <div id="tel-pos-e" class="text-xs font-semibold text-slate-900 mt-0.5">0.00</div>
         </div>
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">Alt (-Z)</div>
-          <div id="tel-alt" class="text-xs font-semibold text-cyan-300 mt-0.5">0.00</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">Alt (-Z)</div>
+          <div id="tel-alt" class="text-xs font-semibold text-cyan-700 mt-0.5">0.00</div>
         </div>
       </div>
     </div>
 
     <!-- UAV Attitude Euler -->
-    <div class="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
-      <div class="text-[11px] font-semibold uppercase tracking-wider text-indigo-400 mb-1.5">Góc thái độ UAV (Euler)</div>
+    <div class="p-2.5 rounded-xl bg-white border border-slate-200">
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 mb-1.5">Góc thái độ UAV (Euler)</div>
       <div class="grid grid-cols-3 gap-1.5 text-center font-mono">
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">Roll φ</div>
-          <div id="tel-roll" class="text-xs font-semibold text-slate-100 mt-0.5">0.0°</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">Roll φ</div>
+          <div id="tel-roll" class="text-xs font-semibold text-slate-900 mt-0.5">0,0°</div>
         </div>
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">Pitch θ</div>
-          <div id="tel-pitch" class="text-xs font-semibold text-slate-100 mt-0.5">0.0°</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">Pitch θ</div>
+          <div id="tel-pitch" class="text-xs font-semibold text-slate-900 mt-0.5">0,0°</div>
         </div>
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">Yaw ψ</div>
-          <div id="tel-yaw" class="text-xs font-semibold text-slate-100 mt-0.5">0.0°</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">Yaw ψ</div>
+          <div id="tel-yaw" class="text-xs font-semibold text-slate-900 mt-0.5">0,0°</div>
         </div>
       </div>
     </div>
 
     <!-- Cardan Joint Angles -->
-    <div class="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
-      <div class="text-[11px] font-semibold uppercase tracking-wider text-amber-400 mb-1.5">Góc khớp treo Cardan</div>
+    <div class="p-2.5 rounded-xl bg-white border border-slate-200">
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-amber-700 mb-1.5">Góc khớp treo Cardan</div>
       <div class="grid grid-cols-2 gap-1.5 text-center font-mono">
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">Alpha (α)</div>
-          <div id="tel-alpha" class="text-xs font-semibold text-amber-300 mt-0.5">0.00°</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">Alpha (α)</div>
+          <div id="tel-alpha" class="text-xs font-semibold text-amber-700 mt-0.5">0,00°</div>
         </div>
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">Beta (β)</div>
-          <div id="tel-beta" class="text-xs font-semibold text-amber-300 mt-0.5">0.00°</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">Beta (β)</div>
+          <div id="tel-beta" class="text-xs font-semibold text-amber-700 mt-0.5">0,00°</div>
         </div>
       </div>
     </div>
 
     <!-- Control & RLS Estimation -->
-    <div class="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
-      <div class="text-[11px] font-semibold uppercase tracking-wider text-emerald-400 mb-1.5">Lực đẩy &amp; Ước lượng RLS</div>
+    <div class="p-2.5 rounded-xl bg-white border border-slate-200">
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 mb-1.5">Lực đẩy &amp; Ước lượng RLS</div>
       <div class="grid grid-cols-2 gap-1.5 text-center font-mono">
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">Lực đẩy u₁</div>
-          <div id="tel-thrust" class="text-xs font-semibold text-slate-100 mt-0.5">0.00 N</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">Lực đẩy u₁</div>
+          <div id="tel-thrust" class="text-xs font-semibold text-slate-900 mt-0.5">0.00 N</div>
         </div>
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">Ước lượng m̂<sub>p</sub></div>
-          <div id="tel-mphat" class="text-xs font-semibold text-emerald-300 mt-0.5">0.000 kg</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">Ước lượng m̂<sub>p</sub></div>
+          <div id="tel-mphat" class="text-xs font-semibold text-emerald-700 mt-0.5">0,000 kg</div>
         </div>
       </div>
     </div>
 
     <!-- Tracking error & TCN compensation (only when the log has pos_sp / tau_c columns) -->
-    <div id="card-track" class="hidden p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
-      <div class="text-[11px] font-semibold uppercase tracking-wider text-lime-400 mb-1.5">Bám quỹ đạo &amp; Bù TCN</div>
+    <div id="card-track" class="hidden p-2.5 rounded-xl bg-white border border-slate-200">
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-lime-700 mb-1.5">Bám quỹ đạo &amp; Bù TCN</div>
       <div class="grid grid-cols-2 gap-1.5 text-center font-mono">
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">Sai số xy</div>
-          <div id="tel-exy" class="text-xs font-semibold text-lime-300 mt-0.5">—</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">Sai số xy</div>
+          <div id="tel-exy" class="text-xs font-semibold text-lime-700 mt-0.5">—</div>
         </div>
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">Sai số z</div>
-          <div id="tel-ez" class="text-xs font-semibold text-lime-300 mt-0.5">—</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">Sai số z</div>
+          <div id="tel-ez" class="text-xs font-semibold text-lime-700 mt-0.5">—</div>
         </div>
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">τ SMC (x / y) N·m</div>
-          <div id="tel-tau-raw" class="text-xs font-semibold text-slate-100 mt-0.5">—</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">τ SMC (x / y) N·m</div>
+          <div id="tel-tau-raw" class="text-xs font-semibold text-slate-900 mt-0.5">—</div>
         </div>
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">τ bù TCN (x / y)</div>
-          <div id="tel-tau-c" class="text-xs font-semibold text-amber-300 mt-0.5">—</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">τ bù TCN (x / y)</div>
+          <div id="tel-tau-c" class="text-xs font-semibold text-amber-700 mt-0.5">—</div>
         </div>
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">Gain bù</div>
-          <div id="tel-gain" class="text-xs font-semibold text-emerald-300 mt-0.5">—</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600">Bù TCN lúc này</div>
+          <div id="tel-gain" class="text-xs font-semibold text-emerald-700 mt-0.5">—</div>
         </div>
-        <div class="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800/80">
-          <div class="text-[10px] text-slate-400">TCN valid</div>
-          <div id="tel-valid" class="text-xs font-semibold text-slate-100 mt-0.5">—</div>
+        <div class="p-1.5 rounded-lg bg-white border border-slate-200">
+          <div class="text-[11px] text-slate-600" title="Node TCN vẫn chạy và gửi số liệu kể cả khi chuyến bay tắt bù">Node TCN</div>
+          <div id="tel-valid" class="text-xs font-semibold text-slate-900 mt-0.5">—</div>
         </div>
       </div>
     </div>
 
     <!-- Episode Summary (Visible on mobile/tablet) -->
-    <div class="xl:hidden p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-xs font-mono space-y-1">
-      <div class="text-[11px] font-sans font-semibold uppercase tracking-wider text-slate-400 mb-1">Tóm tắt tập dữ liệu</div>
-      <div class="flex justify-between"><span>Khối lượng m<sub>p</sub>:</span><strong id="mob-sum-mp" class="text-amber-400">0.45 kg</strong></div>
-      <div class="flex justify-between"><span>Chiều dài dây L:</span><strong id="mob-sum-l" class="text-sky-400">0.80 m</strong></div>
-      <div class="flex justify-between"><span>Góc lắc cực đại:</span><strong id="mob-sum-max-swing" class="text-rose-400">0.0°</strong></div>
+    <div class="xl:hidden p-2.5 rounded-xl bg-white border border-slate-200 text-xs font-mono space-y-1">
+      <div class="text-[11px] font-sans font-semibold uppercase tracking-wider text-slate-600 mb-1">Tóm tắt tập dữ liệu</div>
+      <div class="flex justify-between"><span>Khối lượng m<sub>p</sub>:</span><strong id="mob-sum-mp" class="text-amber-700">0,45 kg</strong></div>
+      <div class="flex justify-between"><span>Chiều dài dây L:</span><strong id="mob-sum-l" class="text-sky-700">0,80 m</strong></div>
+      <div class="flex justify-between"><span>Góc lắc cực đại:</span><strong id="mob-sum-max-swing" class="text-rose-700">0,0°</strong></div>
     </div>
   </aside>
 
   <!-- BOTTOM PLAYBACK & SYNCHRONIZED 2D SPARKLINE BAR -->
   <footer class="fixed bottom-2.5 left-2.5 right-2.5 z-20 glass-panel rounded-xl px-3.5 py-2.5 flex flex-col gap-2">
     <!-- Synchronized 2D Mini-Plot (Swing Angle & Altitude) -->
-    <div class="relative w-full h-14 rounded-lg bg-slate-950/90 border border-slate-800 overflow-hidden cursor-crosshair" id="sparkline-wrapper">
+    <div class="relative w-full h-14 rounded-lg bg-white border border-slate-200 overflow-hidden cursor-crosshair" id="sparkline-wrapper">
       <canvas id="sparkline-canvas" class="w-full h-full block"></canvas>
       <!-- Legend overlay -->
-      <div class="absolute top-1 left-2 flex items-center gap-3 text-[10px] font-mono pointer-events-none bg-slate-950/75 px-1.5 py-0.5 rounded">
-        <span class="flex items-center gap-1 text-amber-400">
-          <span class="w-2 h-0.5 bg-amber-400 inline-block"></span> Góc lắc θ<sub>swing</sub> (°)
+      <div class="absolute top-1 left-2 flex items-center gap-3 text-[11px] font-mono pointer-events-none bg-white px-1.5 py-0.5 rounded">
+        <span class="flex items-center gap-1 text-amber-700">
+          <span class="w-2 h-0.5 bg-amber-600 inline-block"></span> Góc lắc θ<sub>swing</sub> (°)
         </span>
-        <span class="flex items-center gap-1 text-cyan-400">
-          <span class="w-2 h-0.5 bg-cyan-400 inline-block"></span> Độ cao (m)
+        <span class="flex items-center gap-1 text-cyan-700">
+          <span class="w-2 h-0.5 bg-cyan-600 inline-block"></span> Độ cao (m)
         </span>
       </div>
       <!-- Hover tooltip -->
-      <div id="sparkline-tooltip" class="hidden absolute top-1 right-2 text-[10px] font-mono bg-slate-900/95 border border-slate-700 px-2 py-0.5 rounded text-slate-200 pointer-events-none"></div>
+      <div id="sparkline-tooltip" class="hidden absolute top-1 right-2 text-[11px] font-mono bg-white border border-slate-300 px-2 py-0.5 rounded text-slate-800 pointer-events-none"></div>
     </div>
 
     <!-- Playback Controls Row -->
     <div class="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
       <!-- Transport Buttons -->
       <div class="flex items-center gap-1 shrink-0">
-        <button id="btn-step-back" title="Lùi 1 khung hình (Phím ←)" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 border border-slate-700 transition">
+        <button id="btn-step-back" title="Lùi 1 khung hình (Phím ←)" class="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 border border-slate-300 transition">
           <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
             <path d="M8.445 14.832A1 1 0 0010 14v-2.798l5.445 3.63A1 1 0 0017 14V6a1 1 0 00-1.555-.832L10 8.798V6a1 1 0 00-1.555-.832l-6 4a1 1 0 000 1.664l6 4z" />
           </svg>
         </button>
 
-        <button id="btn-play-pause" title="Phát / Tạm dừng (Phím Space)" class="px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 active:bg-sky-600 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 transition shadow-md shadow-sky-500/20">
+        <button id="btn-play-pause" title="Phát / Tạm dừng (Phím Space)" class="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white font-bold text-xs inline-flex items-center gap-1.5 transition shadow-md shadow-sky-500/20">
           <span id="play-icon">▶</span>
           <span id="play-label">Phát</span>
         </button>
 
-        <button id="btn-step-fwd" title="Tiến 1 khung hình (Phím →)" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 border border-slate-700 transition">
+        <button id="btn-step-fwd" title="Tiến 1 khung hình (Phím →)" class="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 border border-slate-300 transition">
           <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
             <path d="M4.555 5.168A1 1 0 003 6v8a1 1 0 001.555.832L10 11.202V14a1 1 0 001.555.832l6-4a1 1 0 000-1.664l-6-4A1 1 0 0010 6v2.798l-5.445-3.63z" />
           </svg>
@@ -550,38 +550,55 @@
 
       <!-- Time Counter & Speed Selector -->
       <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
-        <span id="time-readout" class="text-xs font-mono text-slate-200 bg-slate-900/90 px-2.5 py-1 rounded-lg border border-slate-700/80">
+        <span id="time-readout" class="text-xs font-mono text-slate-800 bg-white px-2.5 py-1 rounded-lg border border-slate-300">
           00.00s / 40.00s
         </span>
 
-        <select id="playback-speed" title="Tốc độ phát lại" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-mono focus:outline-none focus:border-sky-400 cursor-pointer">
-          <option value="0.25">0.25x</option>
-          <option value="0.5">0.5x</option>
-          <option value="1" selected>1.0x</option>
-          <option value="2">2.0x</option>
-          <option value="5">5.0x</option>
+        <select id="playback-speed" title="Tốc độ phát lại" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300 text-xs font-mono focus:outline-none focus:border-sky-400 cursor-pointer">
+          <option value="0.25">0,25x</option>
+          <option value="0.5">0,5x</option>
+          <option value="1" selected>1,0x</option>
+          <option value="2">2,0x</option>
+          <option value="5">5,0x</option>
         </select>
       </div>
     </div>
   </footer>
 
   <!-- SIGNAL PLOTS PANEL: từng tín hiệu x y z, roll pitch yaw, alpha beta, ... đồng bộ với thanh thời gian -->
-  <section id="plots-panel" class="hidden fixed top-24 left-2.5 right-2.5 bottom-36 z-[25] glass-panel rounded-xl flex flex-col overflow-hidden">
-    <div class="flex items-center gap-2 px-3 py-2 border-b border-slate-800 flex-wrap">
-      <h2 class="text-xs font-bold uppercase tracking-wider text-sky-400">📈 Biểu đồ tín hiệu</h2>
+  <section id="plots-panel" class="hidden fixed left-2.5 right-2.5 bottom-36 z-[25] glass-panel rounded-xl flex flex-col overflow-hidden">
+    <div class="flex items-center gap-2 px-3 py-2 border-b border-slate-300 flex-wrap">
+      <h2 class="text-sm font-bold text-slate-900">Biểu đồ</h2>
       <div id="plot-group-chips" class="flex flex-wrap gap-1.5"></div>
       <div class="ml-auto flex items-center gap-2">
-        <span id="plot-zoom-label" class="text-[11px] font-mono text-slate-400"></span>
-        <button id="btn-plot-reset" class="text-[11px] px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 font-mono" title="Đặt lại zoom (hoặc nhấp đúp vào biểu đồ)">Reset zoom</button>
-        <button id="btn-plot-close" class="text-[11px] px-2 py-1 rounded bg-slate-800 hover:bg-rose-600 text-slate-300 border border-slate-700 font-mono" title="Đóng (P / Esc)">✕</button>
+        <span id="plot-zoom-label" class="text-xs text-slate-600"></span>
+        <button id="btn-plot-flight" class="text-xs px-2 py-1 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-300" title="Phóng vào đoạn tải đã rời đất">Chỉ đoạn bay</button>
+        <button id="btn-plot-reset" class="text-xs px-2 py-1 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-300" title="Xem toàn bộ thời gian (hoặc nhấp đúp vào biểu đồ)">Toàn bộ</button>
+        <button id="btn-plot-close" class="text-xs px-2 py-1 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-300" title="Đóng (P / Esc)">✕</button>
       </div>
     </div>
-    <div id="plot-custom-bar" class="hidden px-3 py-2 border-b border-slate-800">
-      <input id="plot-filter" type="text" placeholder="Lọc tên cột (vd: tau, pos, tcn)..." class="w-56 px-2 py-1 mb-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-slate-100 focus:outline-none focus:border-sky-400" />
+    <div class="flex items-center gap-x-4 gap-y-1.5 px-3 py-2 border-b border-slate-300 bg-slate-50 flex-wrap text-xs text-slate-800">
+      <strong>Tải biểu đồ về máy</strong>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chk-plot-all" type="checkbox" class="w-4 h-4 accent-sky-600" /> Chọn cả nhóm đang xem</label>
+      <span id="plot-pick-count" class="text-slate-600">Đã chọn 0 biểu đồ</span>
+      <button id="btn-plot-clear" class="px-2 py-1 rounded bg-white hover:bg-slate-100 border border-slate-300">Bỏ chọn hết</button>
+      <label class="flex items-center gap-1.5">Cách xuất
+        <select id="sel-plot-layout" class="px-1.5 py-1 rounded bg-white border border-slate-300">
+          <option value="each">Mỗi biểu đồ một ảnh</option>
+          <option value="cols2">Ghép một ảnh, 2 cột (a), (b)…</option>
+          <option value="cols1">Ghép một ảnh, 1 cột</option>
+        </select>
+      </label>
+      <label class="flex items-center gap-1.5 cursor-pointer" title="Áp dụng cho biểu đồ so sánh TCN với khớp thật"><input id="chk-plot-rmse" type="checkbox" class="w-4 h-4 accent-sky-600" checked /> Ghi RMSE lên ảnh</label>
+      <button id="btn-plot-download" class="px-3 py-1 rounded font-semibold bg-sky-600 hover:bg-sky-700 text-white">⬇ Tải PNG</button>
+    </div>
+    <div id="plot-custom-bar" class="hidden px-3 py-2 border-b border-slate-300">
+      <input id="plot-filter" type="text" placeholder="Lọc tên cột (vd: tau, pos, tcn)..." class="w-56 px-2 py-1 mb-1.5 rounded-lg bg-white border border-slate-300 text-xs font-mono text-slate-900 focus:outline-none focus:border-sky-600" />
       <div id="plot-custom-list" class="flex flex-wrap gap-1 max-h-24 overflow-y-auto custom-scroll"></div>
     </div>
-    <div id="plot-hint" class="px-3 pt-1.5 text-[10px] text-slate-500 font-mono">Cuộn chuột: zoom • Kéo: di chuyển • Nhấp: tua video 3D tới thời điểm đó • Nhấp đúp: reset • Đường đỏ = khung hình hiện tại</div>
-    <div id="plot-body" class="flex-1 overflow-y-auto custom-scroll p-2 grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(480px, 1fr)); align-content: start;"></div>
+    <div id="plot-note" class="hidden px-3 pt-2 text-xs text-slate-700"></div>
+    <div id="plot-body" class="flex-1 overflow-y-auto custom-scroll p-2 grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); align-content: start;"></div>
+    <div class="px-3 py-1 text-[11px] text-slate-600 border-t border-slate-200">Cuộn chuột để phóng to • Kéo để di chuyển • Nhấp để tua cảnh 3D • Nhấp đúp để xem toàn bộ • Ảnh tải về dùng đúng khoảng thời gian đang xem</div>
   </section>
 
   <script>
@@ -591,6 +608,26 @@
      * Kiến trúc: Single-file Client-side CSV Parser + Exact NED/FRD Kinematics + Three.js
      * ============================================================================
      */
+
+    // --- 0. THAM SỐ ---
+    const CFG = {
+      airClearanceM: 0.15,        // tải được coi là đã rời đất khi độ cao drone > L + giá trị này [m]
+      groundRefRows: 20,          // số mẫu đầu dùng làm mốc mặt đất
+      compOnGain: 0.01,           // hệ số cổng bù lớn hơn giá trị này = chuyến bay có bù TCN
+      defaultGimbalLz: 0.05,      // điểm treo nằm dưới trọng tâm [m] (sdf_lz_off trong InitParam)
+      tcnSignDefault: [-1, 1]     // dấu quy đổi đầu ra TCN sang moment điều khiển (tcn_sign_xy trong InitParam)
+    };
+    // Tên cấu hình theo mã tcn_model_select trong tệp JSON của log
+    const NODE_NAMES = {
+      1: 'TCN V2', 2: 'TCN V2d', 3: 'TCN V3', 4: 'GRU V1', 5: 'TCN V2 khởi động nhanh', 6: 'TCN V3a', 7: 'TCN V3a khởi động nhanh', 8: 'TCN V2 góc đặt thô',
+      9: 'TCN V4', 10: 'TCN V4 theo pha bay', 11: 'GRU V2', 12: 'GRU V2 theo pha bay', 13: 'GRU V2b theo pha bay', 14: 'TCN V5 bước 1',
+      15: 'TCN V5 không loss vật lý', 16: 'TCN V5 lọc thông thấp', 17: 'TCN V5 bước 2', 18: 'TCN V5 bước 3', 19: 'TCN V5 cuối'
+    };
+    // Số theo cách viết tiếng Việt: dấu phẩy thập phân, không có "-0,0"
+    Object.defineProperty(Number.prototype, 'toVN', { value: function (d) {
+      const t = this.toFixed(d);
+      return (Number(t) === 0 ? t.replace('-', '') : t.replace('-', '−')).replace('.', ',');
+    } });
 
     // --- 1. TRẠNG THÁI TOÀN CỤC (APPLICATION STATE) ---
     const AppState = {
@@ -603,11 +640,12 @@
       cameraMode: 'free',   // 'free' | 'uav' | 'payload'
       enhancedPayload: true,// true: 2.5x radius (12.5cm), false: true radius (5cm)
       invertCardan: false,  // Đảo dấu alpha/beta nếu cần kiểm tra quy ước khác
-      gimbalLz: 0.0,        // Độ lệch trục Z_FRD của điểm treo gimbal [m]
+      gimbalLz: CFG.defaultGimbalLz, // Độ lệch trục Z_FRD của điểm treo gimbal [m]
       trailDuration: 4.0,   // Độ dài vệt chuyển động gần đây [s] (>15.5 => Full)
       showSpeedColor: false,// Tô màu quỹ đạo UAV theo vận tốc
       showRef: true,        // Hiển thị quỹ đạo tham chiếu pos_sp + vector sai số
       hasRef: false,        // Log có đủ pos_sp_x/y/z
+      compOn: false,        // Chuyến bay có đưa moment bù TCN vào điều khiển hay không
       hasTrack: false,      // Log có cột sai số / mô-men / bù TCN
       refVis: null,         // Tọa độ pos_sp đã đổi sang hệ Three.js
       lastFrameWallTime: 0,
@@ -633,15 +671,16 @@
       const container = document.getElementById('toast-container');
       const toast = document.createElement('div');
       const styles = {
-        info: 'bg-slate-900/95 border-sky-500/60 text-sky-100',
-        success: 'bg-slate-900/95 border-emerald-500/60 text-emerald-100',
-        warn: 'bg-slate-900/95 border-amber-500/60 text-amber-100',
-        error: 'bg-slate-950/95 border-rose-500/70 text-rose-100'
+        info: 'bg-white border-sky-500/60 text-sky-700',
+        success: 'bg-white border-emerald-500/60 text-emerald-700',
+        warn: 'bg-white border-amber-500/60 text-amber-700',
+        error: 'bg-white border-rose-500/70 text-rose-700'
       };
       const icons = { info: 'ℹ️', success: '✅', warn: '⚠️', error: '❌' };
 
       toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-2xl text-xs font-medium transition-all duration-200 ${styles[type] || styles.info}`;
-      toast.innerHTML = `<span class="text-sm">${icons[type] || 'ℹ️'}</span><span class="flex-1">${message}</span>`;
+      toast.innerHTML = `<span class="text-sm">${icons[type] || 'ℹ️'}</span><span class="flex-1"></span>`;
+      toast.lastElementChild.textContent = message;
       container.appendChild(toast);
 
       setTimeout(() => {
@@ -814,19 +853,99 @@
         for (let i = 0; i < N; i++) sp[i] = Math.hypot(cols.vel_x[i], cols.vel_y[i], cols.vel_z[i]);
         cols.speed = sp;
       }
-      if (cols.tcn_alpha && cols.pay_alpha && cols.tcn_beta && cols.pay_beta) {
-        const ea = mk(), eb = mk();
-        for (let i = 0; i < N; i++) {
-          ea[i] = cols.tcn_alpha[i] - cols.pay_alpha[i];
-          eb[i] = cols.tcn_beta[i] - cols.pay_beta[i];
-        }
-        cols.tcn_err_alpha = ea; cols.tcn_err_beta = eb;
+      if (cols.pos_z) {
+        const alt = mk();
+        for (let i = 0; i < N; i++) alt[i] = -cols.pos_z[i];
+        cols.alt = alt;
       }
+      if (cols.pos_sp_z) {
+        const as = mk(), ea = mk();
+        for (let i = 0; i < N; i++) { as[i] = -cols.pos_sp_z[i]; ea[i] = -cols.pos_z[i] - as[i]; }
+        cols.alt_sp = as; cols.err_alt = ea;
+      }
+      [['roll', 'err_roll'], ['pitch', 'err_pitch']].forEach(([ax, name]) => {
+        if (!cols[`sp_${ax}`] || !cols[`att_${ax}`]) return;
+        const e = mk();
+        for (let i = 0; i < N; i++) e[i] = cols[`sp_${ax}`][i] - cols[`att_${ax}`][i];
+        cols[name] = e;
+      });
+      data.air = findAirborne(data);
+      deriveTcnSignals(data, cols);
       data.cols = cols;
     }
 
+    // Đoạn tải đã rời đất: từ mẫu đầu tới mẫu cuối có độ cao > L + khoảng hở (độ cao tính từ mặt đất của chính log)
+    function findAirborne(data) {
+      const n0 = Math.min(CFG.groundRefRows, data.N);
+      const ground = Array.from(data.pos_z.slice(0, n0)).sort((a, b) => a - b)[n0 >> 1];
+      let i0 = -1, i1 = -1;
+      for (let i = 0; i < data.N; i++) {
+        if (ground - data.pos_z[i] > data.true_l[i] + CFG.airClearanceM) { if (i0 < 0) i0 = i; i1 = i; }
+      }
+      return i0 < 0 ? null : { i0, i1 };
+    }
+
+    // Đưa đầu ra TCN về cùng hệ quy chiếu / cùng dấu với tín hiệu dùng để so sánh.
+    //  - Góc lắc: TCN cho hướng thanh treo trong hệ thẳng đứng theo hướng mũi (yaw-free), quy ước huấn luyện
+    //    e = [cosα·sinβ, −sinα, cosα·cosβ]. Khớp cardan trong SDF quay α (trục X thân) rồi β (trục Y khớp):
+    //    e_B = [sinβ, −sinα·cosβ, cosα·cosβ] trong hệ thân FRD. Đổi hệ bằng roll, pitch: e_B = R^T·e, R = Ry(pitch)·Rx(roll).
+    //  - Moment: điều khiển cộng thêm sign·gain·tcn_tau, nên phải nhân dấu trước khi vẽ chung với moment SMC.
+    function deriveTcnSignals(data, cols) {
+      const N = data.N, mk = () => new Float64Array(N);
+      if (cols.tcn_tau_x && cols.tcn_tau_y) {
+        const sign = data.tcnSign || CFG.tcnSignDefault;
+        // Có bù: vẽ phần thực sự được cộng vào (SMC + phần bù = tổng). Tắt bù: vẽ giá trị mạng tính ra để tham khảo.
+        const on = cols.tcn_gain && cols.tau_c_x && cols.tau_c_y && cols.tcn_gain.some(g => g > CFG.compOnGain);
+        cols.tcn_comp_x = on ? cols.tau_c_x : cols.tcn_tau_x.map(v => sign[0] * v);
+        cols.tcn_comp_y = on ? cols.tau_c_y : cols.tcn_tau_y.map(v => sign[1] * v);
+      }
+      if (!cols.tcn_alpha || !cols.tcn_beta || !cols.pay_alpha || !cols.pay_beta) return;
+      const a = mk(), b = mk(), ea = mk(), eb = mk(), sw = mk();
+      const hasRate = ['tcn_dalpha', 'tcn_dbeta', 'rate_p', 'rate_q', 'rate_r'].every(c => cols[c]);
+      const da = mk(), db = mk();
+      for (let i = 0; i < N; i++) {
+        const al = cols.tcn_alpha[i], be = cols.tcn_beta[i];
+        const ca = Math.cos(al), sa = Math.sin(al), cb = Math.cos(be), sb = Math.sin(be);
+        const cp = Math.cos(cols.att_roll[i]), sp = Math.sin(cols.att_roll[i]);
+        const ct = Math.cos(cols.att_pitch[i]), st = Math.sin(cols.att_pitch[i]);
+        const RT = (x, y, z) => [ct * x - st * z, st * sp * x + cp * y + ct * sp * z, st * cp * x - sp * y + ct * cp * z];
+        const ex = ca * sb, ey = -sa, ez = ca * cb;
+        const [bx, by, bz] = RT(ex, ey, ez);
+        a[i] = Math.atan2(-by, bz);
+        b[i] = Math.asin(Math.max(-1, Math.min(1, bx)));
+        ea[i] = a[i] - cols.pay_alpha[i];
+        eb[i] = b[i] - cols.pay_beta[i];
+        sw[i] = Math.acos(Math.max(-1, Math.min(1, ez))) * 180 / Math.PI;
+        if (hasRate) {
+          const dal = cols.tcn_dalpha[i], dbe = cols.tcn_dbeta[i];
+          const p = cols.rate_p[i], q = cols.rate_q[i], r = cols.rate_r[i];
+          const dpsi = (q * sp + r * cp) / (Math.abs(ct) > 0.05 ? ct : 0.05);
+          // de trong hệ yaw-free, cộng phần quay yaw, đưa về hệ thân rồi trừ phần quay của thân (omega x e_B)
+          const [ux, uy, uz] = RT(-sa * sb * dal + ca * cb * dbe - dpsi * ey, -ca * dal + dpsi * ex, -sa * cb * dal - ca * sb * dbe);
+          const dx = ux - (q * bz - r * by), dy = uy - (r * bx - p * bz), dz = uz - (p * by - q * bx);
+          da[i] = (by * dz - bz * dy) / Math.max(1e-6, by * by + bz * bz);
+          db[i] = dx / Math.max(1e-3, Math.sqrt(Math.max(0, 1 - bx * bx)));
+        }
+      }
+      cols.est_alpha = a; cols.est_beta = b;
+      cols.est_err_alpha = ea; cols.est_err_beta = eb; cols.est_swing_deg = sw;
+      if (hasRate) { cols.est_dalpha = da; cols.est_dbeta = db; }
+    }
+
+    // Dấu quy đổi moment TCN: ưu tiên JSON, sau đó suy từ chính log (tau_c so với gain·tcn_tau), cuối cùng dùng mặc định
+    function resolveTcnSign(cols, params) {
+      const cfg = params && params.tcn_comp_cfg;
+      if (Array.isArray(cfg) && Math.abs(cfg[9]) === 1 && Math.abs(cfg[10]) === 1) return [cfg[9], cfg[10]];
+      return ['x', 'y'].map((ax, k) => {
+        const c = cols[`tau_c_${ax}`], y = cols[`tcn_tau_${ax}`];
+        let s = 0;
+        if (c && y) for (let i = 0; i < c.length; i++) { const v = c[i] * y[i]; if (Number.isFinite(v)) s += v; }
+        return Math.abs(s) > 1e-6 ? Math.sign(s) : CFG.tcnSignDefault[k];
+      });
+    }
+
     // --- 5. PHÂN TÍCH FILE CSV CLIENT-SIDE (HỖ TRỢ 32/33 CỘT & ALIAS LINH HOẠT) ---
-    function parseDatasetCSV(csvText, filename) {
+    function parseDatasetCSV(csvText, filename, params = null) {
       // Loại bỏ UTF-8 BOM nếu file được xuất từ MATLAB / Excel trên Windows
       const cleanedText = csvText.replace(/^\uFEFF/, '');
       const lines = cleanedText.split(/\r\n|\n|\r/).filter(line => line.trim().length > 0);
@@ -1019,6 +1138,8 @@
         }
         if (any) cols[key] = arr;
       });
+      data.params = params;
+      data.tcnSign = resolveTcnSign(cols, params);
       finalizeData(data, cols);
 
       return data;
@@ -1106,7 +1227,8 @@
         const cosSwing = Math.max(-1.0, Math.min(1.0, dD / L));
         const sDeg = Math.acos(cosSwing) * (180.0 / Math.PI);
         swingDeg[i] = sDeg;
-        if (sDeg > maxSwing) maxSwing = sDeg;
+        // Trước khi rời đất thanh treo nằm nghiêng 60-85°, không phải tải lắc: chỉ lấy lúc tải đã treo tự do
+        if (sDeg > maxSwing && (!data.air || (i >= data.air.i0 && i <= data.air.i1))) maxSwing = sDeg;
 
         horizLag[i] = Math.sqrt(dN * dN + dE * dE);
 
@@ -1159,9 +1281,10 @@
       }
 
       const cx = (minX + maxX) * 0.5;
-      const cy = Math.max(0.8, maxY * 0.45);
+      const cy = Math.max(0.8, maxY * 0.5);
       const cz = (minZ + maxZ) * 0.5;
-      const span = Math.max(maxX - minX, maxY, maxZ - minZ, 4.0);
+      // Chiều cao tính x1,6 vì phần trên và dưới khung hình bị thanh tiêu đề và thanh thời gian che
+      const span = Math.max(maxX - minX, maxY * 1.6, maxZ - minZ, 4.0);
 
       return {
         uavVis,
@@ -1189,8 +1312,8 @@
 
       const container = document.getElementById('canvas-container');
       scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x0b1120);
-      scene.fog = new THREE.FogExp2(0x0b1120, 0.0085);
+      scene.background = new THREE.Color(0xeef2f7);
+      scene.fog = new THREE.FogExp2(0xeef2f7, 0.004);
 
       camera = new THREE.PerspectiveCamera(48, container.clientWidth / container.clientHeight, 0.05, 500);
       camera.position.set(7.5, 5.5, 7.5);
@@ -1213,7 +1336,7 @@
       controls.maxPolarAngle = Math.PI * 0.495; // Giữ camera không chui sâu xuống dưới mặt đất
 
       // Ánh sáng
-      const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.9);
+      const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.95);
       hemiLight.position.set(0, 30, 0);
       scene.add(hemiLight);
 
@@ -1244,13 +1367,13 @@
     }
 
     function buildGroundAndCompass() {
-      // Lưới phụ 1m (60m x 60m)
-      const minorGrid = new THREE.GridHelper(60, 60, 0x1e293b, 0x151f32);
+      // Lưới phụ 1m (120m x 120m, đủ cho quỹ đạo dài khoảng 75 m)
+      const minorGrid = new THREE.GridHelper(120, 120, 0xd3dbe6, 0xdfe5ee);
       minorGrid.position.y = 0.001;
       scene.add(minorGrid);
 
-      // Lưới chính 5m (60m x 60m)
-      const majorGrid = new THREE.GridHelper(60, 12, 0x334155, 0x243249);
+      // Lưới chính 5m
+      const majorGrid = new THREE.GridHelper(120, 24, 0x94a3b8, 0xbac5d3);
       majorGrid.position.y = 0.002;
       scene.add(majorGrid);
 
@@ -1271,9 +1394,9 @@
       scene.add(northArrow, eastArrow, upArrow);
 
       // Nhãn chữ Sprite cho North / East / Up
-      scene.add(createAxisLabelSprite('NORTH (-Z)', '#fb7185', new THREE.Vector3(0, 0.22, -axisLen - 0.35)));
-      scene.add(createAxisLabelSprite('EAST (+X)', '#34d399', new THREE.Vector3(axisLen + 0.45, 0.22, 0)));
-      scene.add(createAxisLabelSprite('UP (+Y)', '#7dd3fc', new THREE.Vector3(0, axisLen * 0.85 + 0.25, 0)));
+      scene.add(createAxisLabelSprite('NORTH (-Z)', '#be123c', new THREE.Vector3(0, 0.22, -axisLen - 0.35)));
+      scene.add(createAxisLabelSprite('EAST (+X)', '#047857', new THREE.Vector3(axisLen + 0.45, 0.22, 0)));
+      scene.add(createAxisLabelSprite('UP (+Y)', '#0369a1', new THREE.Vector3(0, axisLen * 0.85 + 0.25, 0)));
     }
 
     function createAxisLabelSprite(text, colorHex, position) {
@@ -1441,7 +1564,7 @@
         new THREE.Vector3(0, -1, 0)
       ]);
       const plumbMat = new THREE.LineDashedMaterial({
-        color: 0x34d399,
+        color: 0x047857,
         dashSize: 0.07,
         gapSize: 0.045,
         transparent: true,
@@ -1453,7 +1576,7 @@
       // Điểm đánh dấu đầu dây dọi & đoạn nối ngang đo độ lệch con lắc
       plumbTipDot = new THREE.Mesh(
         new THREE.SphereGeometry(0.018, 12, 12),
-        new THREE.MeshBasicMaterial({ color: 0x34d399 })
+        new THREE.MeshBasicMaterial({ color: 0x047857 })
       );
       scene.add(plumbTipDot);
 
@@ -1463,19 +1586,19 @@
       ]);
       swingArcLine = new THREE.Line(
         arcGeom,
-        new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.7 })
+        new THREE.LineBasicMaterial({ color: 0xb45309, transparent: true, opacity: 0.9 })
       );
       scene.add(swingArcLine);
 
       // 4. Hình chiếu thẳng đứng xuống mặt đất (Y=0) cho UAV và Payload
-      const dropMatUav = new THREE.LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.15, gapSize: 0.12, transparent: true, opacity: 0.45 });
+      const dropMatUav = new THREE.LineDashedMaterial({ color: 0x2563eb, dashSize: 0.15, gapSize: 0.12, transparent: true, opacity: 0.45 });
       uavDropLine = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
         dropMatUav
       );
       scene.add(uavDropLine);
 
-      const dropMatPay = new THREE.LineDashedMaterial({ color: 0xfacc15, dashSize: 0.12, gapSize: 0.1, transparent: true, opacity: 0.55 });
+      const dropMatPay = new THREE.LineDashedMaterial({ color: 0xea580c, dashSize: 0.12, gapSize: 0.1, transparent: true, opacity: 0.55 });
       payDropLine = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
         dropMatPay
@@ -1502,28 +1625,28 @@
     function buildTrajectoryLines() {
       // Quỹ đạo toàn phần UAV (hỗ trợ vertexColors khi bật tô màu tốc độ)
       const uavFullGeom = new THREE.BufferGeometry();
-      const uavFullMat = new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.42 });
+      const uavFullMat = new THREE.LineBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.75 });
       uavFullLine = new THREE.Line(uavFullGeom, uavFullMat);
       uavFullLine.frustumCulled = false;
       scene.add(uavFullLine);
 
       // Quỹ đạo toàn phần Payload
       const payFullGeom = new THREE.BufferGeometry();
-      const payFullMat = new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.38 });
+      const payFullMat = new THREE.LineBasicMaterial({ color: 0xea580c, transparent: true, opacity: 0.6 });
       payFullLine = new THREE.Line(payFullGeom, payFullMat);
       payFullLine.frustumCulled = false;
       scene.add(payFullLine);
 
       // Trail chuyển động gần đây của UAV
       const uavTrailGeom = new THREE.BufferGeometry();
-      const uavTrailMat = new THREE.LineBasicMaterial({ color: 0x67e8f9, linewidth: 2 });
+      const uavTrailMat = new THREE.LineBasicMaterial({ color: 0x0e7490, linewidth: 2 });
       uavTrailLine = new THREE.Line(uavTrailGeom, uavTrailMat);
       uavTrailLine.frustumCulled = false;
       scene.add(uavTrailLine);
 
       // Trail chuyển động gần đây của Payload (màu hồng tím nổi bật)
       const payTrailGeom = new THREE.BufferGeometry();
-      const payTrailMat = new THREE.LineBasicMaterial({ color: 0xf472b6, linewidth: 2 });
+      const payTrailMat = new THREE.LineBasicMaterial({ color: 0xc026d3, linewidth: 2 });
       payTrailLine = new THREE.Line(payTrailGeom, payTrailMat);
       payTrailLine.frustumCulled = false;
       scene.add(payTrailLine);
@@ -1531,7 +1654,7 @@
       // Quỹ đạo tham chiếu pos_sp (xanh chanh), điểm tham chiếu hiện tại và vector sai số UAV -> tham chiếu
       refFullLine = new THREE.Line(
         new THREE.BufferGeometry(),
-        new THREE.LineBasicMaterial({ color: 0xa3e635, transparent: true, opacity: 0.6 })
+        new THREE.LineBasicMaterial({ color: 0x15803d, transparent: true, opacity: 0.85 })
       );
       refFullLine.frustumCulled = false;
       refFullLine.visible = false;
@@ -1539,7 +1662,7 @@
 
       refDot = new THREE.Mesh(
         new THREE.SphereGeometry(0.09, 16, 12),
-        new THREE.MeshBasicMaterial({ color: 0xa3e635 })
+        new THREE.MeshBasicMaterial({ color: 0x15803d })
       );
       refDot.visible = false;
       scene.add(refDot);
@@ -1566,6 +1689,9 @@
     // --- 8. CẬP NHẬT DỮ LIỆU VÀO SCENE 3D & UI ---
     function loadDatasetIntoScene(data, resetCamera = true) {
       AppState.rawData = data;
+      AppState.compOn = !!data.cols.tcn_gain && data.cols.tcn_gain.some(g => g > CFG.compOnGain);
+      const lz = data.params && data.params.sdf_lz_off;
+      if (Number.isFinite(lz)) { AppState.gimbalLz = lz; document.getElementById('input-lz').value = lz.toFixed(2); }
       recomputeAndRefreshGeometry(resetCamera);
       onPlotDataChanged(true); // dữ liệu mới: đặt lại cửa sổ thời gian & danh sách nhóm biểu đồ
 
@@ -1577,19 +1703,28 @@
       document.getElementById('filename-text').textContent = data.filename;
       document.getElementById('badge-filename').title = data.filename;
 
-      const mpStr = `${avgMp.toFixed(2)} kg`;
-      const lStr = `${avgL.toFixed(2)} m`;
-      const maxSwingStr = `${AppState.kinematics.maxSwing.toFixed(1)}°`;
+      const mpStr = `${avgMp.toVN(2)} kg`;
+      const lStr = `${avgL.toVN(2)} m`;
+      const maxSwingStr = `${AppState.kinematics.maxSwing.toVN(1)}°`;
 
       document.getElementById('sum-mp').textContent = mpStr;
       document.getElementById('sum-l').textContent = lStr;
-      document.getElementById('sum-dur').textContent = `${dur.toFixed(1)} s`;
+      document.getElementById('sum-dur').textContent = `${dur.toVN(1)} s`;
       document.getElementById('sum-samples').textContent = `${data.N}`;
       document.getElementById('sum-max-swing').textContent = maxSwingStr;
 
       document.getElementById('mob-sum-mp').textContent = mpStr;
       document.getElementById('mob-sum-l').textContent = lStr;
       document.getElementById('mob-sum-max-swing').textContent = maxSwingStr;
+
+      // Trạng thái bù TCN của cả chuyến bay: xét cổng bù, KHÔNG xét tcn_valid (node vẫn chạy khi tắt bù)
+      const pill = document.getElementById('pill-tcn');
+      const code = data.params && data.params.tcn_model_select;
+      const name = code ? ` · ${NODE_NAMES[code] || 'mã ' + code}` : '';
+      const hasGate = !!data.cols.tcn_gain;
+      pill.textContent = !hasGate ? 'Bù TCN: log không có' : AppState.compOn ? `Bù TCN: BẬT${name}` : 'Bù TCN: TẮT';
+      pill.className = 'px-2 py-1 rounded-lg border font-semibold ' + (!hasGate ? 'bg-white border-slate-300 text-slate-600'
+        : AppState.compOn ? 'bg-emerald-50 border-emerald-600 text-emerald-800' : 'bg-slate-100 border-slate-400 text-slate-800');
 
       // RMS sai số xy chỉ tính trong pha bay quỹ đạo (pos_sp đã rời gốc)
       const errPill = document.getElementById('pill-err');
@@ -1599,7 +1734,7 @@
         for (let i = 0; i < data.N; i++) {
           if (Math.hypot(cEx.pos_sp_x[i], cEx.pos_sp_y[i]) > 1e-3) { s += cEx.err_xy[i] * cEx.err_xy[i]; n++; }
         }
-        document.getElementById('sum-err').textContent = n > 0 ? `${Math.sqrt(s / n).toFixed(2)} m` : '—';
+        document.getElementById('sum-err').textContent = n > 0 ? `${Math.sqrt(s / n).toVN(2)} m` : '—';
         errPill.classList.remove('hidden');
       } else {
         errPill.classList.add('hidden');
@@ -1633,7 +1768,7 @@
       // Tạo mảng màu theo vận tốc cho quỹ đạo UAV
       const colors = new Float32Array(data.N * 3);
       const cLow = new THREE.Color(0x0284c7);
-      const cMid = new THREE.Color(0x22d3ee);
+      const cMid = new THREE.Color(0xeab308);
       const cHigh = new THREE.Color(0xf43f5e);
       const tmpColor = new THREE.Color();
 
@@ -1699,8 +1834,8 @@
         uavFullLine.material.opacity = 0.85;
       } else {
         uavFullLine.material.vertexColors = false;
-        uavFullLine.material.color.setHex(0x22d3ee);
-        uavFullLine.material.opacity = 0.42;
+        uavFullLine.material.color.setHex(0x2563eb);
+        uavFullLine.material.opacity = 0.75;
       }
       uavFullLine.material.needsUpdate = true;
     }
@@ -1851,54 +1986,55 @@
 
       document.getElementById('timeline-slider').value = idx;
       document.getElementById('time-readout').textContent =
-        `${(tCur - tStart).toFixed(2).padStart(5, '0')}s / ${(tEnd - tStart).toFixed(2)}s`;
+        `${(tCur - tStart).toVN(2)} / ${(tEnd - tStart).toVN(2)} s`;
       document.getElementById('tel-frame-badge').textContent = `#${idx} / ${data.N - 1}`;
-      document.getElementById('tel-time').textContent = `${tCur.toFixed(3)} s`;
+      document.getElementById('tel-time').textContent = `${tCur.toVN(3)} s`;
 
       const sDeg = kin.swingDeg[idx];
       const swingEl = document.getElementById('tel-swing');
       const swingBar = document.getElementById('tel-swing-bar');
-      swingEl.textContent = `${sDeg.toFixed(2)}°`;
+      swingEl.textContent = `${sDeg.toVN(2)}°`;
 
       const pct = Math.min(100, (sDeg / 45.0) * 100);
       swingBar.style.width = `${pct}%`;
       if (sDeg < 12) {
-        swingEl.className = 'text-lg font-bold font-mono text-emerald-400';
-        swingBar.className = 'h-full bg-emerald-400 transition-all duration-75';
+        swingEl.className = 'text-lg font-bold font-mono text-emerald-700';
+        swingBar.className = 'h-full bg-emerald-600 transition-all duration-75';
       } else if (sDeg < 25) {
-        swingEl.className = 'text-lg font-bold font-mono text-amber-400';
-        swingBar.className = 'h-full bg-amber-400 transition-all duration-75';
+        swingEl.className = 'text-lg font-bold font-mono text-amber-700';
+        swingBar.className = 'h-full bg-amber-600 transition-all duration-75';
       } else {
-        swingEl.className = 'text-lg font-bold font-mono text-rose-400';
-        swingBar.className = 'h-full bg-rose-500 transition-all duration-75';
+        swingEl.className = 'text-lg font-bold font-mono text-rose-700';
+        swingBar.className = 'h-full bg-rose-600 transition-all duration-75';
       }
 
-      document.getElementById('tel-lag').textContent = `${kin.horizLag[idx].toFixed(3)} m`;
-      document.getElementById('tel-pos-n').textContent = data.pos_x[idx].toFixed(2);
-      document.getElementById('tel-pos-e').textContent = data.pos_y[idx].toFixed(2);
-      document.getElementById('tel-alt').textContent = (-data.pos_z[idx]).toFixed(2);
+      document.getElementById('tel-lag').textContent = `${kin.horizLag[idx].toVN(3)} m`;
+      document.getElementById('tel-pos-n').textContent = data.pos_x[idx].toVN(2);
+      document.getElementById('tel-pos-e').textContent = data.pos_y[idx].toVN(2);
+      document.getElementById('tel-alt').textContent = (-data.pos_z[idx]).toVN(2);
 
-      document.getElementById('tel-roll').textContent = `${(data.att_roll[idx] * rad2deg).toFixed(1)}°`;
-      document.getElementById('tel-pitch').textContent = `${(data.att_pitch[idx] * rad2deg).toFixed(1)}°`;
-      document.getElementById('tel-yaw').textContent = `${(data.att_yaw[idx] * rad2deg).toFixed(1)}°`;
+      document.getElementById('tel-roll').textContent = `${(data.att_roll[idx] * rad2deg).toVN(1)}°`;
+      document.getElementById('tel-pitch').textContent = `${(data.att_pitch[idx] * rad2deg).toVN(1)}°`;
+      document.getElementById('tel-yaw').textContent = `${(data.att_yaw[idx] * rad2deg).toVN(1)}°`;
 
       const sign = AppState.invertCardan ? -1 : 1;
-      document.getElementById('tel-alpha').textContent = `${(sign * data.val_alpha[idx] * rad2deg).toFixed(2)}°`;
-      document.getElementById('tel-beta').textContent = `${(sign * data.val_beta[idx] * rad2deg).toFixed(2)}°`;
+      document.getElementById('tel-alpha').textContent = `${(sign * data.val_alpha[idx] * rad2deg).toVN(2)}°`;
+      document.getElementById('tel-beta').textContent = `${(sign * data.val_beta[idx] * rad2deg).toVN(2)}°`;
 
-      document.getElementById('tel-thrust').textContent = `${data.u1N[idx].toFixed(2)} N`;
-      document.getElementById('tel-mphat').textContent = `${data.mp_hat[idx].toFixed(3)} kg`;
+      document.getElementById('tel-thrust').textContent = `${data.u1N[idx].toVN(2)} N`;
+      document.getElementById('tel-mphat').textContent = `${data.mp_hat[idx].toVN(3)} kg`;
 
       // Bám quỹ đạo & bù TCN (chỉ khi log có các cột tương ứng)
       if (AppState.hasTrack) {
         const c = data.cols;
-        const f = (arr, d) => (arr && Number.isFinite(arr[idx]) ? arr[idx].toFixed(d) : '—');
+        const f = (arr, d) => (arr && Number.isFinite(arr[idx]) ? arr[idx].toVN(d) : '—');
         document.getElementById('tel-exy').textContent = c.err_xy ? `${f(c.err_xy, 2)} m` : '—';
         document.getElementById('tel-ez').textContent = c.err_z ? `${f(c.err_z, 2)} m` : '—';
         document.getElementById('tel-tau-raw').textContent = c.tau_x ? `${f(c.tau_x, 3)} / ${f(c.tau_y, 3)}` : '—';
         document.getElementById('tel-tau-c').textContent = c.tau_c_x ? `${f(c.tau_c_x, 3)} / ${f(c.tau_c_y, 3)}` : '—';
-        document.getElementById('tel-gain').textContent = c.tcn_gain ? f(c.tcn_gain, 2) : '—';
-        document.getElementById('tel-valid').textContent = c.tcn_valid ? (c.tcn_valid[idx] > 0.5 ? 'có' : 'không') : '—';
+        document.getElementById('tel-gain').textContent = !c.tcn_gain ? '—'
+          : c.tcn_gain[idx] > CFG.compOnGain ? `BẬT (hệ số ${f(c.tcn_gain, 2)})` : (AppState.compOn ? 'chưa mở' : 'TẮT');
+        document.getElementById('tel-valid').textContent = c.tcn_valid ? (c.tcn_valid[idx] > 0.5 ? 'đang chạy' : 'không có dữ liệu') : '—';
       }
     }
 
@@ -1926,7 +2062,7 @@
       const N = data.N;
 
       // Vẽ lưới ngang nhẹ
-      ctx.strokeStyle = 'rgba(51, 65, 85, 0.35)';
+      ctx.strokeStyle = '#e2e8f0';
       ctx.lineWidth = 1;
       [0.25, 0.5, 0.75].forEach(frac => {
         ctx.beginPath();
@@ -1944,7 +2080,7 @@
 
       // Đường 1: Độ cao UAV (Cyan)
       ctx.beginPath();
-      ctx.strokeStyle = '#22d3ee';
+      ctx.strokeStyle = '#0e7490';
       ctx.lineWidth = 1.4;
       for (let i = 0; i < N; i += step) {
         const x = (i / Math.max(1, N - 1)) * w;
@@ -1956,19 +2092,21 @@
 
       // Đường 2: Góc lắc tải treo (Amber) + tô nền mờ
       ctx.beginPath();
-      ctx.strokeStyle = '#fbbf24';
+      let swingStarted = false;
+      ctx.strokeStyle = '#c2410c';
       ctx.lineWidth = 1.6;
       for (let i = 0; i < N; i += step) {
         const x = (i / Math.max(1, N - 1)) * w;
-        const y = padTop + plotH * (1.0 - kin.swingDeg[i] / maxSwingScale);
-        if (i === 0) ctx.moveTo(x, y);
+        if (data.air && (i < data.air.i0 || i > data.air.i1)) continue;   // tải còn nằm trên đất
+        const y = padTop + plotH * (1.0 - Math.min(kin.swingDeg[i], maxSwingScale) / maxSwingScale);
+        if (!swingStarted) { ctx.moveTo(x, y); swingStarted = true; }
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
 
       // Con trỏ thời gian hiện tại (Playhead)
       const curX = (AppState.currentIndex / Math.max(1, N - 1)) * w;
-      ctx.strokeStyle = '#f43f5e';
+      ctx.strokeStyle = '#dc2626';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.moveTo(curX, 0);
@@ -1978,7 +2116,7 @@
       // Con trỏ hover nếu người dùng đang di chuột trên sparkline
       if (sparklineHitIndex !== null) {
         const hx = (sparklineHitIndex / Math.max(1, N - 1)) * w;
-        ctx.strokeStyle = 'rgba(226, 232, 240, 0.5)';
+        ctx.strokeStyle = '#64748b';
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
         ctx.moveTo(hx, 0);
@@ -1996,8 +2134,8 @@
       document.querySelectorAll('.cam-mode-btn').forEach(btn => {
         const active = btn.dataset.camMode === mode;
         btn.className = active
-          ? 'cam-mode-btn px-2 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition'
-          : 'cam-mode-btn px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 transition';
+          ? 'cam-mode-btn px-2 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white transition'
+          : 'cam-mode-btn px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition';
       });
 
       if (mode === 'uav' && AppState.kinematics) {
@@ -2024,7 +2162,7 @@
           : AppState.boundingCenter;
 
       const dist = (AppState.cameraMode === 'free')
-        ? Math.max(5.5, AppState.boundingRadius * 1.45)
+        ? Math.max(5.5, AppState.boundingRadius * 1.9)
         : 3.2;
 
       controls.target.copy(center);
@@ -2067,11 +2205,14 @@
 
     // --- 12. GẮN SỰ KIỆN GIAO DIỆN, KÉO THẢ FILE & PHÍM TẮT ---
     function bindUIEvents() {
+      const header = document.querySelector('header');
+      new ResizeObserver(() => {
+        document.documentElement.style.setProperty('--hdr-bottom', `${Math.ceil(header.getBoundingClientRect().bottom)}px`);
+      }).observe(header);
       // Nạp file CSV qua nút chọn
       const fileInput = document.getElementById('csv-file-input');
       fileInput.addEventListener('change', (e) => {
-        const file = e.target.files && e.target.files[0];
-        if (file) handleCSVFileObject(file);
+        openLogFiles(e.target.files);
         fileInput.value = '';
       });
 
@@ -2106,8 +2247,7 @@
         dragCounter = 0;
         dropOverlay.classList.add('hidden');
         dropOverlay.classList.remove('flex');
-        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-        if (file) handleCSVFileObject(file);
+        openLogFiles(e.dataTransfer && e.dataTransfer.files);
       });
 
       // Bật/tắt các lớp hiển thị 3D
@@ -2144,7 +2284,7 @@
       document.getElementById('slider-trail-dur').addEventListener('input', (e) => {
         const val = parseFloat(e.target.value);
         AppState.trailDuration = val;
-        document.getElementById('trail-dur-label').textContent = val > 15.5 ? 'Toàn bộ' : `${val.toFixed(1)} s`;
+        document.getElementById('trail-dur-label').textContent = val > 15.5 ? 'Toàn bộ' : `${val.toVN(1)} s`;
         updateFrameVisuals(AppState.currentIndex, false);
       });
 
@@ -2154,14 +2294,14 @@
       btnEnh.addEventListener('click', () => {
         AppState.enhancedPayload = true;
         payloadSphere.scale.setScalar(2.5);
-        btnEnh.className = 'px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-500 text-slate-950 transition';
-        btnTrue.className = 'px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition';
+        btnEnh.className = 'px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-600 text-white transition';
+        btnTrue.className = 'px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition';
       });
       btnTrue.addEventListener('click', () => {
         AppState.enhancedPayload = false;
         payloadSphere.scale.setScalar(1.0);
-        btnTrue.className = 'px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-500 text-slate-950 transition';
-        btnEnh.className = 'px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition';
+        btnTrue.className = 'px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-600 text-white transition';
+        btnEnh.className = 'px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition';
       });
 
       // Hiệu chỉnh động học (Đảo dấu Cardan & Gimbal lz)
@@ -2236,7 +2376,7 @@
         const dt = AppState.rawData.time[idx] - AppState.rawData.time[0];
         const sw = AppState.kinematics.swingDeg[idx];
         const al = AppState.kinematics.altArr[idx];
-        sparkTooltip.textContent = `t=${dt.toFixed(2)}s | Lắc=${sw.toFixed(1)}° | Cao=${al.toFixed(2)}m`;
+        sparkTooltip.textContent = `t=${dt.toVN(2)}s | Lắc=${sw.toVN(1)}° | Cao=${al.toVN(2)}m`;
         sparkTooltip.classList.remove('hidden');
 
         if (doSeek) {
@@ -2308,26 +2448,26 @@
       });
     }
 
-    function handleCSVFileObject(file) {
-      if (!file.name.toLowerCase().endsWith('.csv')) {
-        showToast('Vui lòng chọn đúng định dạng tệp .CSV từ dataset.', 'warn');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        try {
-          const parsed = parseDatasetCSV(ev.target.result, file.name);
-          loadDatasetIntoScene(parsed, true);
-          togglePlayPause(true);
-          showToast(`Đã nạp thành công "${file.name}" (${parsed.N} mẫu dữ liệu).`, 'success');
-        } catch (err) {
-          showToast(`Lỗi đọc CSV: ${err.message}`, 'error', 6500);
+    // Nhận một tệp .csv và (nếu có) tệp .json cùng tên do collect_log.m ghi ra
+    async function openLogFiles(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+      const csv = files.find(f => /\.csv$/i.test(f.name) && !/_time\.csv$/i.test(f.name));
+      if (!csv) { showToast('Hãy chọn tệp .csv của chuyến bay (có thể chọn kèm tệp .json cùng tên).', 'warn'); return; }
+      const stem = csv.name.replace(/\.csv$/i, '').toLowerCase();
+      const json = files.find(f => f.name.toLowerCase() === `${stem}.json`);
+      try {
+        let params = null;
+        if (json) {
+          try { params = JSON.parse(await json.text()).params || null; } catch (_) { showToast('Không đọc được tệp .json, bỏ qua phần tên cấu hình.', 'warn'); }
         }
-      };
-      reader.onerror = () => {
-        showToast('Không thể đọc tệp từ trình duyệt.', 'error');
-      };
-      reader.readAsText(file);
+        const parsed = parseDatasetCSV(await csv.text(), csv.name, params);
+        loadDatasetIntoScene(parsed, true);
+        togglePlayPause(!PlotState.open);
+        showToast(`Đã nạp "${csv.name}" (${parsed.N} mẫu).`, 'success');
+      } catch (err) {
+        showToast(`Lỗi đọc CSV: ${err.message}`, 'error', 6500);
+      }
     }
 
     // --- 13. VÒNG LẶP RENDER 60FPS ---
@@ -2374,98 +2514,117 @@
       if (renderer && scene && camera) renderer.render(scene, camera);
     }
 
-    // --- 15. BIỂU ĐỒ TÍN HIỆU 2D (XYZ, ROLL/PITCH/YAW, ALPHA/BETA, MÔ-MEN, TCN, ...) ---
-    // Mỗi biểu đồ gồm 1 canvas hiển thị + 1 canvas đệm (đường cong), mỗi khung hình chỉ vẽ lại đường tua/legend.
-    const RAD2DEG = 180.0 / Math.PI;
-    const PLOT_COLORS = ['#22d3ee', '#f59e0b', '#a3e635', '#f472b6', '#a78bfa', '#f87171', '#34d399', '#fb923c'];
-    const PLOT_MARGIN = { l: 48, r: 10, t: 24, b: 16 };
+    // --- 15. BIỂU ĐỒ TÍN HIỆU 2D ---
+    // Mỗi biểu đồ gồm 1 canvas hiển thị + 1 canvas đệm (đường cong); mỗi khung hình chỉ vẽ lại con trỏ và chú giải.
+    // renderPlot() dùng chung cho màn hình và cho ảnh PNG tải về nên hai bên luôn giống nhau.
 
-    // Đơn vị & hệ số quy đổi: cột góc (rad) và tốc độ góc (rad/s) hiển thị bằng độ
+    // ===== THAM SỐ BIỂU ĐỒ =====
+    const RAD2DEG = 180.0 / Math.PI;
+    const PLOT_CFG = {
+      cardHeightPx: 268,                                    // chiều cao vùng vẽ trên màn hình
+      margin: { l: 64, r: 14, t: 26, b: 38 },               // lề trên màn hình (dòng trên cùng là chú giải)
+      exportW: 600, exportH: 350, exportScale: 4,           // kích thước ảnh tải về: 600 x 350 đơn vị, nhân 4 lần điểm ảnh
+      exportMargin: { l: 66, r: 16, t: 52, b: 42 },         // có thêm dòng tiêu đề
+      downloadGapMs: 350,                                   // nghỉ giữa hai lần tải liên tiếp để trình duyệt không chặn
+      font: 'Inter, Arial, sans-serif'
+    };
+    const C_BLUE = '#2563eb', C_ORANGE = '#ea580c', C_GREEN = '#15803d', C_PURPLE = '#9333ea', C_GRAY = '#64748b';
+    const PLOT_COLORS = [C_BLUE, C_ORANGE, C_GREEN, C_PURPLE, '#0891b2', '#be123c', '#a16207', '#475569'];
+
+    // Đại lượng, đơn vị và hệ số quy đổi: góc (rad) và tốc độ góc (rad/s) hiển thị bằng độ
     const COL_META = (() => {
       const m = {};
-      const add = (names, scale, unit) => names.forEach(k => { m[k] = { scale, unit }; });
-      add(['att_roll', 'att_pitch', 'att_yaw', 'sp_roll', 'sp_pitch', 'sp_yaw', 'pay_alpha', 'pay_beta',
-           'tcn_alpha', 'tcn_beta', 'tcn_err_alpha', 'tcn_err_beta'], RAD2DEG, '°');
-      add(['rate_p', 'rate_q', 'rate_r', 'pay_dalpha', 'pay_dbeta', 'tcn_dalpha', 'tcn_dbeta'], RAD2DEG, '°/s');
-      add(['pos_x', 'pos_y', 'pos_z', 'pos_sp_x', 'pos_sp_y', 'pos_sp_z', 'err_x', 'err_y', 'err_z', 'err_xy',
-           'true_l', 'true_lx', 'true_ly'], 1, 'm');
-      add(['vel_x', 'vel_y', 'vel_z', 'speed'], 1, 'm/s');
-      add(['acc_x', 'acc_y', 'acc_z', 'tcn_a_n', 'tcn_a_e'], 1, 'm/s²');
+      const add = (names, scale, unit, qty) => names.forEach(k => { m[k] = { scale, unit, qty }; });
+      add(['att_roll', 'att_pitch', 'att_yaw', 'sp_roll', 'sp_pitch', 'sp_yaw', 'pay_alpha', 'pay_beta', 'tcn_alpha', 'tcn_beta',
+           'est_alpha', 'est_beta', 'yf_alpha', 'yf_beta'], RAD2DEG, '°', 'Góc');
+      add(['err_roll', 'err_pitch', 'est_err_alpha', 'est_err_beta'], RAD2DEG, '°', 'Sai số');
+      add(['rate_p', 'rate_q', 'rate_r', 'pay_dalpha', 'pay_dbeta', 'tcn_dalpha', 'tcn_dbeta', 'est_dalpha', 'est_dbeta'], RAD2DEG, '°/s', 'Tốc độ góc');
+      add(['pos_x', 'pos_y', 'pos_z', 'pos_sp_x', 'pos_sp_y', 'pos_sp_z'], 1, 'm', 'Vị trí');
+      add(['alt', 'alt_sp'], 1, 'm', 'Độ cao');
+      add(['err_x', 'err_y', 'err_z', 'err_alt', 'err_xy'], 1, 'm', 'Sai số');
+      add(['true_l', 'true_lx', 'true_ly'], 1, 'm', 'Chiều dài');
+      add(['vel_x', 'vel_y', 'vel_z', 'speed'], 1, 'm/s', 'Vận tốc');
+      add(['acc_x', 'acc_y', 'acc_z', 'tcn_a_n', 'tcn_a_e'], 1, 'm/s²', 'Gia tốc');
       add(['tau_x', 'tau_y', 'tau_z', 'tau_total_x', 'tau_total_y', 'tau_total_z', 'tau_c_x', 'tau_c_y',
-           'tcn_tau_x', 'tcn_tau_y'], 1, 'N·m');
-      add(['u1n'], 1, 'N');
-      add(['mp_hat', 'true_mp'], 1, 'kg');
-      add(['swing_deg'], 1, '°');
-      add(['time', 'clock_t', 'tcn_t_in'], 1, 's');
+           'tcn_tau_x', 'tcn_tau_y', 'tcn_comp_x', 'tcn_comp_y'], 1, 'N·m', 'Moment');
+      add(['u1n'], 1, 'N', 'Lực đẩy');
+      add(['mp_hat', 'true_mp'], 1, 'kg', 'Khối lượng');
+      add(['swing_deg', 'est_swing_deg'], 1, '°', 'Góc lắc');
+      add(['tcn_gain'], 1, '', 'Hệ số');
+      add(['time', 'clock_t', 'tcn_t_in'], 1, 's', 'Thời gian');
       return m;
     })();
     const colScale = (c) => (COL_META[c] ? COL_META[c].scale : 1);
-    const colUnit = (c) => (COL_META[c] ? COL_META[c].unit : '');
+    const colAxis = (c) => {
+      const m = COL_META[c];
+      return m ? (m.unit ? `${m.qty} (${m.unit})` : m.qty) : 'Giá trị';
+    };
 
     const S = (col, label, color, dashed = false) => ({ col, label, color, dashed });
-    const CY = '#22d3ee', AM = '#f59e0b', LM = '#a3e635', SK = '#38bdf8', PK = '#f472b6';
-    // Các nhóm biểu đồ có sẵn. Chuỗi nào thiếu cột trong log sẽ tự bị bỏ qua, nhóm rỗng sẽ bị ẩn.
+    // Nhãn đường TCN: khi chuyến bay tắt bù, mạng vẫn tính nhưng kết quả không tham gia điều khiển
+    const tcnTauLabel = () => (AppState.compOn ? 'Phần bù TCN' : 'TCN (không bù)');
+    // compare: [tín hiệu thật, ước lượng] -> tính RMSE, độ lệch, R² trên phần đang xem, chỉ khi tải đã rời đất
     const PLOT_GROUPS = [
-      { id: 'pos', label: 'Vị trí X Y Z', plots: [
-        { title: 'North X', series: [S('pos_x', 'x', CY), S('pos_sp_x', 'x_sp', LM, true)] },
-        { title: 'East Y',  series: [S('pos_y', 'y', CY), S('pos_sp_y', 'y_sp', LM, true)] },
-        { title: 'Down Z',  series: [S('pos_z', 'z', CY), S('pos_sp_z', 'z_sp', LM, true)] }
+      { id: 'pay', label: '★ Cảm biến ảo α, β', note: 'Góc và tốc độ góc khớp cardan. Đầu ra TCN đã được đổi từ hệ theo phương thẳng đứng sang hệ thân drone bằng roll, pitch của IMU, nên so được trực tiếp với encoder của khớp.', plots: [
+        { title: 'Góc khớp cardan α', compare: ['pay_alpha', 'est_alpha'], series: [S('pay_alpha', 'Khớp thật', C_ORANGE), S('est_alpha', 'TCN ước lượng', C_BLUE, true)] },
+        { title: 'Góc khớp cardan β', compare: ['pay_beta', 'est_beta'], series: [S('pay_beta', 'Khớp thật', C_ORANGE), S('est_beta', 'TCN ước lượng', C_BLUE, true)] },
+        { title: 'Tốc độ góc khớp α', compare: ['pay_dalpha', 'est_dalpha'], series: [S('pay_dalpha', 'Khớp thật', C_ORANGE), S('est_dalpha', 'TCN ước lượng', C_BLUE, true)] },
+        { title: 'Tốc độ góc khớp β', compare: ['pay_dbeta', 'est_dbeta'], series: [S('pay_dbeta', 'Khớp thật', C_ORANGE), S('est_dbeta', 'TCN ước lượng', C_BLUE, true)] },
+        { title: 'Sai số ước lượng góc α', series: [S('est_err_alpha', 'TCN − thật', C_PURPLE)] },
+        { title: 'Sai số ước lượng góc β', series: [S('est_err_beta', 'TCN − thật', C_PURPLE)] },
+        { title: 'Góc lắc của tải so với phương thẳng đứng', compare: ['swing_deg', 'est_swing_deg'], series: [S('swing_deg', 'Thật', C_ORANGE), S('est_swing_deg', 'TCN ước lượng', C_BLUE, true)] }
       ] },
-      { id: 'err', label: 'Sai số bám', plots: [
-        { title: 'Sai số x', series: [S('err_x', 'ex', PK)] },
-        { title: 'Sai số y', series: [S('err_y', 'ey', PK)] },
-        { title: 'Sai số z', series: [S('err_z', 'ez', PK)] },
-        { title: 'Sai số xy (độ lớn)', series: [S('err_xy', '|exy|', AM)] }
+      { id: 'tau', label: 'Moment và bù TCN', plots: [
+        { title: 'Moment điều khiển trục roll', series: [S('tau_x', 'SMC', C_BLUE), S('tau_total_x', 'Tổng', C_ORANGE), S('tcn_comp_x', tcnTauLabel, C_GREEN, true)] },
+        { title: 'Moment điều khiển trục pitch', series: [S('tau_y', 'SMC', C_BLUE), S('tau_total_y', 'Tổng', C_ORANGE), S('tcn_comp_y', tcnTauLabel, C_GREEN, true)] },
+        { title: 'Moment điều khiển trục yaw', series: [S('tau_z', 'SMC', C_BLUE), S('tau_total_z', 'Tổng', C_ORANGE, true)] },
+        { title: 'Moment bù TCN thực sự cộng vào điều khiển', series: [S('tau_c_x', 'Roll', C_BLUE), S('tau_c_y', 'Pitch', C_ORANGE)] },
+        { title: 'Hệ số của cổng bù TCN (0 = tắt)', series: [S('tcn_gain', 'Hệ số', C_GREEN)] }
       ] },
-      { id: 'vel', label: 'Vận tốc / Gia tốc', plots: [
-        { title: 'Vận tốc Vx', series: [S('vel_x', 'vx', CY)] },
-        { title: 'Vận tốc Vy', series: [S('vel_y', 'vy', CY)] },
-        { title: 'Vận tốc Vz', series: [S('vel_z', 'vz', CY)] },
-        { title: 'Tốc độ |v|', series: [S('speed', '|v|', AM)] },
-        { title: 'Gia tốc ax', series: [S('acc_x', 'ax', LM)] },
-        { title: 'Gia tốc ay', series: [S('acc_y', 'ay', LM)] },
-        { title: 'Gia tốc az', series: [S('acc_z', 'az', LM)] }
+      { id: 'att', label: 'Roll, pitch, yaw', plots: [
+        { title: 'Góc roll', series: [S('att_roll', 'Thực tế', C_BLUE), S('sp_roll', 'Góc đặt', C_ORANGE, true)] },
+        { title: 'Góc pitch', series: [S('att_pitch', 'Thực tế', C_BLUE), S('sp_pitch', 'Góc đặt', C_ORANGE, true)] },
+        { title: 'Góc yaw', series: [S('att_yaw', 'Thực tế', C_BLUE), S('sp_yaw', 'Góc đặt', C_ORANGE, true)] },
+        { title: 'Sai số bám góc roll', series: [S('err_roll', 'Đặt − thực tế', C_PURPLE)] },
+        { title: 'Sai số bám góc pitch', series: [S('err_pitch', 'Đặt − thực tế', C_PURPLE)] }
       ] },
-      { id: 'att', label: 'Roll Pitch Yaw', plots: [
-        { title: 'Roll φ',  series: [S('att_roll', 'roll', CY), S('sp_roll', 'sp', LM, true)] },
-        { title: 'Pitch θ', series: [S('att_pitch', 'pitch', CY), S('sp_pitch', 'sp', LM, true)] },
-        { title: 'Yaw ψ',   series: [S('att_yaw', 'yaw', CY), S('sp_yaw', 'sp', LM, true)] }
+      { id: 'pos', label: 'Vị trí', plots: [
+        { title: 'Vị trí theo hướng Bắc (x)', series: [S('pos_x', 'Thực tế', C_BLUE), S('pos_sp_x', 'Quỹ đạo đặt', C_ORANGE, true)] },
+        { title: 'Vị trí theo hướng Đông (y)', series: [S('pos_y', 'Thực tế', C_BLUE), S('pos_sp_y', 'Quỹ đạo đặt', C_ORANGE, true)] },
+        { title: 'Độ cao', series: [S('alt', 'Thực tế', C_BLUE), S('alt_sp', 'Quỹ đạo đặt', C_ORANGE, true)] }
       ] },
-      { id: 'rate', label: 'Tốc độ góc p q r', plots: [
-        { title: 'Roll rate p',  series: [S('rate_p', 'p', CY)] },
-        { title: 'Pitch rate q', series: [S('rate_q', 'q', CY)] },
-        { title: 'Yaw rate r',   series: [S('rate_r', 'r', CY)] }
+      { id: 'err', label: 'Sai số bám quỹ đạo', plots: [
+        { title: 'Sai số vị trí theo x', series: [S('err_x', 'Thực tế − đặt', C_PURPLE)] },
+        { title: 'Sai số vị trí theo y', series: [S('err_y', 'Thực tế − đặt', C_PURPLE)] },
+        { title: 'Sai số độ cao', series: [S('err_alt', 'Thực tế − đặt', C_PURPLE)] },
+        { title: 'Độ lớn sai số trong mặt phẳng ngang', series: [S('err_xy', 'Sai số ngang', C_ORANGE)] }
       ] },
-      { id: 'pay', label: 'Tải treo α β', plots: [
-        { title: 'Alpha α',  series: [S('pay_alpha', 'thực', AM), S('tcn_alpha', 'TCN', SK, true)] },
-        { title: 'Beta β',   series: [S('pay_beta', 'thực', AM), S('tcn_beta', 'TCN', SK, true)] },
-        { title: 'dAlpha',   series: [S('pay_dalpha', 'thực', AM), S('tcn_dalpha', 'TCN', SK, true)] },
-        { title: 'dBeta',    series: [S('pay_dbeta', 'thực', AM), S('tcn_dbeta', 'TCN', SK, true)] },
-        { title: 'Góc lắc tổng', series: [S('swing_deg', 'swing', PK)] },
-        { title: 'Sai số ước lượng α (TCN - thực)', series: [S('tcn_err_alpha', 'eα', PK)] },
-        { title: 'Sai số ước lượng β (TCN - thực)', series: [S('tcn_err_beta', 'eβ', PK)] }
+      { id: 'vel', label: 'Vận tốc, gia tốc', plots: [
+        { title: 'Vận tốc theo hướng Bắc', series: [S('vel_x', 'vx', C_BLUE)] },
+        { title: 'Vận tốc theo hướng Đông', series: [S('vel_y', 'vy', C_BLUE)] },
+        { title: 'Vận tốc theo phương đứng (dương = đi xuống)', series: [S('vel_z', 'vz', C_BLUE)] },
+        { title: 'Độ lớn vận tốc', series: [S('speed', '|v|', C_ORANGE)] },
+        { title: 'Gia tốc theo hướng Bắc', series: [S('acc_x', 'ax', C_GREEN)] },
+        { title: 'Gia tốc theo hướng Đông', series: [S('acc_y', 'ay', C_GREEN)] },
+        { title: 'Gia tốc theo phương đứng (dương = đi xuống)', series: [S('acc_z', 'az', C_GREEN)] }
       ] },
-      { id: 'tau', label: 'Mô-men & Bù TCN', plots: [
-        { title: 'τx (roll)',  series: [S('tau_x', 'SMC', CY), S('tau_total_x', 'tổng', AM), S('tcn_tau_x', 'TCN dự đoán', LM, true)] },
-        { title: 'τy (pitch)', series: [S('tau_y', 'SMC', CY), S('tau_total_y', 'tổng', AM), S('tcn_tau_y', 'TCN dự đoán', LM, true)] },
-        { title: 'τz (yaw)',   series: [S('tau_z', 'SMC', CY), S('tau_total_z', 'tổng', AM)] },
-        { title: 'τ_c bù thực cộng vào', series: [S('tau_c_x', 'τc_x', CY), S('tau_c_y', 'τc_y', PK)] },
-        { title: 'Gain bù & TCN valid', series: [S('tcn_gain', 'gain', LM), S('tcn_valid', 'valid', SK, true)] }
+      { id: 'rate', label: 'Tốc độ góc drone', plots: [
+        { title: 'Tốc độ góc roll (p)', series: [S('rate_p', 'p', C_BLUE)] },
+        { title: 'Tốc độ góc pitch (q)', series: [S('rate_q', 'q', C_BLUE)] },
+        { title: 'Tốc độ góc yaw (r)', series: [S('rate_r', 'r', C_BLUE)] }
       ] },
-      { id: 'tcn', label: 'TCN a_damp', plots: [
-        { title: 'a_damp (North, East)', series: [S('tcn_a_n', 'a_N', CY), S('tcn_a_e', 'a_E', PK)] }
-      ] },
-      { id: 'thr', label: 'Lực đẩy & mp', plots: [
-        { title: 'Lực đẩy u1', series: [S('u1n', 'u1', CY)] },
-        { title: 'Khối lượng tải', series: [S('mp_hat', 'mp_hat', AM), S('true_mp', 'mp thật', LM, true)] }
+      { id: 'thr', label: 'Lực đẩy, khối lượng tải', plots: [
+        { title: 'Tổng lực đẩy của rôto', series: [S('u1n', 'u₁', C_BLUE)] },
+        { title: 'Khối lượng tải ước lượng', series: [S('mp_hat', 'RLS ước lượng', C_BLUE), S('true_mp', 'Thật', C_ORANGE, true)] }
       ] }
     ];
 
     const PlotState = {
       open: false,
-      group: 'pos',
-      custom: [],          // danh sách cột được chọn ở nhóm "Tùy chọn"
+      group: 'pay',
+      custom: [],          // danh sách cột được chọn ở nhóm "Tự chọn tín hiệu"
       filter: '',
+      picked: new Map(),   // biểu đồ được tích để tải về: khóa -> định nghĩa (giữ nguyên khi đổi nhóm)
       view0: 0, view1: 1,  // cửa sổ thời gian đang xem [s, tương đối so với mẫu đầu]
       plots: [],
       hoverIdx: null,
@@ -2490,16 +2649,15 @@
       return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag;
     }
 
-    function fmtVal(v) {
-      if (!Number.isFinite(v)) return '—';
-      const a = Math.abs(v);
-      return a >= 1000 ? v.toFixed(0) : a >= 100 ? v.toFixed(1) : a >= 10 ? v.toFixed(2) : v.toFixed(3);
-    }
+    // Số chữ số thập phân vừa đủ để viết đúng một bước chia (0,2 -> 1; 0,05 -> 2; 5 -> 0)
+    const stepDecimals = (step) => Math.min(6, Math.max(0, -Math.floor(Math.log10(step) + 1e-9)));
 
     function plotTotalSpan() {
       const d = AppState.rawData;
       return d ? Math.max(1e-3, d.time[d.N - 1] - d.time[0]) : 1;
     }
+
+    const labelOf = (s) => (typeof s.label === 'function' ? s.label() : s.label);
 
     function groupPlotDefs(gid) {
       const data = AppState.rawData;
@@ -2507,7 +2665,8 @@
       if (!data || !g) return [];
       return g.plots.map(pl => {
         const series = pl.series.filter(s => data.cols[s.col]).map(s => ({ ...s, scale: colScale(s.col) }));
-        return { title: pl.title, unit: series.length ? colUnit(series[0].col) : '', series };
+        const compare = pl.compare && pl.compare.every(c => data.cols[c]) ? pl.compare : null;
+        return { key: `${gid}:${pl.title}`, title: pl.title, axis: series.length ? colAxis(series[0].col) : '', series, compare };
       }).filter(pl => pl.series.length > 0);
     }
 
@@ -2515,13 +2674,13 @@
       const data = AppState.rawData;
       if (!data) return [];
       return PlotState.custom.filter(c => data.cols[c]).map((c, k) => ({
-        title: c,
-        unit: colUnit(c),
+        key: `custom:${c}`, title: c, axis: colAxis(c), compare: null,
         series: [{ col: c, label: c, color: PLOT_COLORS[k % PLOT_COLORS.length], dashed: false, scale: colScale(c) }]
       }));
     }
+    const currentDefs = () => (PlotState.group === 'custom' ? customPlotDefs() : groupPlotDefs(PlotState.group));
 
-    // Tên nhóm hiển thị ở thanh chọn (chỉ nhóm có dữ liệu) + nhóm "Tùy chọn"
+    // Thanh chọn nhóm (chỉ nhóm có dữ liệu) + nhóm "Tự chọn tín hiệu"
     function buildPlotChips() {
       const wrap = document.getElementById('plot-group-chips');
       if (!wrap) return;
@@ -2534,18 +2693,14 @@
         const b = document.createElement('button');
         const active = PlotState.group === id;
         b.className = active
-          ? 'px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-500 text-slate-950 transition'
-          : 'px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 transition';
+          ? 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-600 text-white border border-sky-600 transition'
+          : 'px-2.5 py-1 rounded-lg text-xs font-medium bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition';
         b.textContent = label;
-        b.addEventListener('click', () => {
-          PlotState.group = id;
-          buildPlotChips();
-          rebuildPlots();
-        });
+        b.addEventListener('click', () => { PlotState.group = id; buildPlotChips(); rebuildPlots(); });
         wrap.appendChild(b);
       };
       avail.forEach(g => mkChip(g.id, g.label));
-      mkChip('custom', '⚙ Tùy chọn tín hiệu');
+      mkChip('custom', '⚙ Tự chọn tín hiệu');
       document.getElementById('plot-custom-bar').classList.toggle('hidden', PlotState.group !== 'custom');
       if (PlotState.group === 'custom') buildCustomList();
     }
@@ -2560,8 +2715,8 @@
         const on = PlotState.custom.includes(c);
         const b = document.createElement('button');
         b.className = on
-          ? 'px-1.5 py-0.5 rounded text-[10px] font-mono bg-sky-500 text-slate-950'
-          : 'px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700';
+          ? 'px-1.5 py-0.5 rounded text-[11px] font-mono bg-sky-600 text-white border border-sky-600'
+          : 'px-1.5 py-0.5 rounded text-[11px] font-mono bg-white hover:bg-slate-100 text-slate-700 border border-slate-300';
         b.textContent = c;
         b.addEventListener('click', () => {
           const k = PlotState.custom.indexOf(c);
@@ -2579,30 +2734,62 @@
       body.innerHTML = '';
       PlotState.plots = [];
       if (!PlotState.open || !AppState.rawData) return;
+      const g = PLOT_GROUPS.find(x => x.id === PlotState.group);
+      const noteEl = document.getElementById('plot-note');
+      noteEl.textContent = (g && g.note) || '';
+      noteEl.classList.toggle('hidden', !(g && g.note));
 
-      const defs = PlotState.group === 'custom' ? customPlotDefs() : groupPlotDefs(PlotState.group);
+      const defs = currentDefs();
       if (defs.length === 0) {
         const msg = document.createElement('div');
-        msg.className = 'col-span-full text-xs text-slate-400 p-4';
+        msg.className = 'col-span-full text-sm text-slate-600 p-4';
         msg.textContent = PlotState.group === 'custom'
           ? 'Chọn một hoặc nhiều tín hiệu ở thanh phía trên để vẽ (mỗi tín hiệu một biểu đồ).'
           : 'Log hiện tại không có cột nào cho nhóm này.';
         body.appendChild(msg);
+        updatePickUI();
         return;
       }
       for (const def of defs) {
         const card = document.createElement('div');
-        card.className = 'relative rounded-lg bg-slate-950/90 border border-slate-800 overflow-hidden';
-        card.style.height = '190px';
+        card.className = 'plot-card rounded-lg bg-white border border-slate-300 overflow-hidden';
+        const head = document.createElement('div');
+        head.className = 'flex items-center gap-2 px-3 pt-2 pb-1';
+        const lab = document.createElement('label');
+        lab.className = 'flex items-center gap-2 flex-1 cursor-pointer text-sm font-semibold text-slate-800';
+        lab.title = 'Tích để đưa biểu đồ này vào danh sách tải về';
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.className = 'plot-pick w-4 h-4 accent-sky-600 cursor-pointer';
+        chk.checked = PlotState.picked.has(def.key);
+        chk.addEventListener('change', () => {
+          if (chk.checked) PlotState.picked.set(def.key, def); else PlotState.picked.delete(def.key);
+          updatePickUI();
+        });
+        const name = document.createElement('span');
+        name.textContent = def.title;
+        lab.append(chk, name);
+        const one = document.createElement('button');
+        one.className = 'text-xs px-2 py-0.5 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-300';
+        one.textContent = '⬇ PNG';
+        one.title = 'Tải riêng biểu đồ này';
+        one.addEventListener('click', () => exportPlots([def], 'each'));
+        head.append(lab, one);
+        const box = document.createElement('div');
+        box.style.height = `${PLOT_CFG.cardHeightPx}px`;
         const cv = document.createElement('canvas');
         cv.className = 'block w-full h-full cursor-crosshair';
         cv.style.touchAction = 'none';
-        card.appendChild(cv);
+        box.appendChild(cv);
+        const foot = document.createElement('div');
+        foot.className = 'px-3 pb-2 text-xs text-slate-600';
+        card.append(head, box, foot);
         body.appendChild(card);
-        const p = { def, canvas: cv, cache: document.createElement('canvas'), w: 0, h: 0, dpr: 1, map: null, stats: [] };
+        const p = { def, canvas: cv, foot, chk, cache: document.createElement('canvas'), w: 0, h: 0, dpr: 1, map: null };
         PlotState.plots.push(p);
         attachPlotEvents(p);
       }
+      updatePickUI();
       resizePlots();
     }
 
@@ -2631,7 +2818,7 @@
           for (const p of PlotState.plots) drawPlotStatic(p);
           PlotState.dirty = false;
           const lbl = document.getElementById('plot-zoom-label');
-          if (lbl) lbl.textContent = `${PlotState.view0.toFixed(1)} – ${PlotState.view1.toFixed(1)} s`;
+          if (lbl) lbl.textContent = `Đang xem ${PlotState.view0.toVN(1)} – ${PlotState.view1.toVN(1)} s`;
         }
         for (const p of PlotState.plots) drawPlotFrame(p);
       });
@@ -2662,6 +2849,16 @@
       requestPlotsRedraw();
     }
 
+    // Phóng cửa sổ thời gian vào đoạn tải đã rời đất (bỏ phần chờ và phần nằm trên mặt đất)
+    function zoomToFlight() {
+      const data = AppState.rawData;
+      if (!data || !data.air || data.air.i1 <= data.air.i0) { showToast('Không tìm thấy đoạn tải đã rời đất trong log này.', 'warn'); return; }
+      PlotState.view0 = data.time[data.air.i0] - data.time[0];
+      PlotState.view1 = data.time[data.air.i1] - data.time[0];
+      PlotState.dirty = true;
+      requestPlotsRedraw();
+    }
+
     // Khi nạp dữ liệu mới hoặc khi cols thay đổi (vd. đảo dấu Cardan làm swing_deg đổi)
     function onPlotDataChanged(resetView) {
       if (!AppState.rawData) return;
@@ -2675,8 +2872,8 @@
       document.getElementById('plots-panel').classList.toggle('hidden', !open);
       const btn = document.getElementById('toggle-plots-panel');
       btn.className = open
-        ? 'p-1.5 rounded-lg bg-sky-500 text-slate-950 border border-sky-400 text-xs font-semibold'
-        : 'p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium';
+        ? 'p-1.5 rounded-lg bg-sky-600 text-white border border-sky-600 text-xs font-semibold'
+        : 'p-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-medium';
       if (open) {
         if (PlotState.view1 <= PlotState.view0) PlotState.view1 = plotTotalSpan();
         buildPlotChips();
@@ -2684,23 +2881,40 @@
       }
     }
 
-    function drawPlotStatic(p) {
-      const data = AppState.rawData;
-      if (!data || p.w < 10 || p.h < 10) return;
-      const ctx = p.cache.getContext('2d');
-      ctx.setTransform(p.dpr, 0, 0, p.dpr, 0, 0);
-      ctx.clearRect(0, 0, p.w, p.h);
+    // Chỉ số so sánh ước lượng với tín hiệu thật trên [i0, i1], chỉ tính khi tải đã rời đất
+    function compareMetrics(data, def, i0, i1) {
+      if (!def.compare || !data.air) return null;
+      const ref = data.cols[def.compare[0]], est = data.cols[def.compare[1]], k = colScale(def.compare[0]);
+      const a = Math.max(i0, data.air.i0), b = Math.min(i1, data.air.i1);
+      let n = 0, se = 0, e1 = 0, r1 = 0, r2 = 0;
+      for (let i = a; i <= b; i++) {
+        const r = ref[i] * k, e = est[i] * k - r;
+        if (!Number.isFinite(e)) continue;
+        n++; se += e * e; e1 += e; r1 += r; r2 += r * r;
+      }
+      if (n < 10) return null;
+      const sst = r2 - r1 * r1 / n;
+      return { n, rmse: Math.sqrt(se / n), bias: e1 / n, r2: sst > 1e-12 ? 1 - se / sst : NaN, span: Math.sqrt(sst / n) };
+    }
+    const unitOf = (def) => { const m = COL_META[def.series[0].col]; return m && m.unit ? (m.unit[0] === '°' ? m.unit : ` ${m.unit}`) : ''; };
+    const compareText = (m, u) => `RMSE ${m.rmse.toVN(2)}${u}; lệch trung bình ${m.bias.toVN(2)}${u}; R² = ${Number.isFinite(m.r2) ? m.r2.toVN(3) : '—'}`;
 
-      const M = PLOT_MARGIN;
-      const pw = p.w - M.l - M.r, ph = p.h - M.t - M.b;
+    // Vẽ một biểu đồ hoàn chỉnh (trừ con trỏ) lên ctx, vùng w x h. opt: { v0, v1, margin, title, legend, note }
+    function renderPlot(ctx, w, h, def, opt) {
+      const data = AppState.rawData;
+      const M = opt.margin;
+      const pw = w - M.l - M.r, ph = h - M.t - M.b;
       const t = data.time, t0 = t[0], N = data.N;
-      const v0 = PlotState.view0, v1 = Math.max(PlotState.view1, v0 + 1e-6);
+      const v0 = opt.v0, v1 = Math.max(opt.v1, v0 + 1e-6);
       const i0 = Math.max(0, lowerBound(t, t0 + v0) - 1);
       const i1 = Math.min(N - 1, lowerBound(t, t0 + v1));
 
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+
       // Khoảng giá trị trục Y trong cửa sổ đang xem
       let ymin = Infinity, ymax = -Infinity;
-      for (const s of p.def.series) {
+      for (const s of def.series) {
         const arr = data.cols[s.col];
         for (let i = i0; i <= i1; i++) {
           const v = arr[i] * s.scale;
@@ -2708,56 +2922,69 @@
         }
       }
       if (!Number.isFinite(ymin)) { ymin = -1; ymax = 1; }
-      if (ymax - ymin < 1e-9) { const c = ymin; ymin = c - 0.5 * Math.max(1e-3, Math.abs(c) * 0.02); ymax = c + 0.5 * Math.max(1e-3, Math.abs(c) * 0.02); }
+      if (ymax - ymin < 1e-9) { const c = ymin, d = Math.max(0.05, Math.abs(c) * 0.1); ymin = c - d; ymax = c + d; }
       const padY = (ymax - ymin) * 0.08;
       ymin -= padY; ymax += padY;
 
       const X = (tr) => M.l + (tr - v0) / (v1 - v0) * pw;
       const Y = (v) => M.t + ph * (1 - (v - ymin) / (ymax - ymin));
-      p.map = { L: M.l, T: M.t, pw, ph, ymin, ymax };
 
-      // Lưới & nhãn trục
-      ctx.font = '10px JetBrains Mono, monospace';
+      // Lưới và nhãn hai trục: số chữ số thập phân lấy theo bước chia nên không có số 0 thừa
+      ctx.lineWidth = 1;
+      ctx.font = `11px ${PLOT_CFG.font}`;
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'right';
-      const ys = niceStep(ymax - ymin, 4);
-      for (let y = Math.ceil(ymin / ys) * ys; y <= ymax; y += ys) {
-        const py = Y(y);
-        ctx.strokeStyle = Math.abs(y) < ys * 1e-6 ? 'rgba(148,163,184,0.45)' : 'rgba(51,65,85,0.45)';
-        ctx.lineWidth = 1;
+      const ys = niceStep(ymax - ymin, 5), yd = stepDecimals(ys);
+      for (let k = Math.ceil(ymin / ys); k * ys <= ymax; k++) {
+        const py = Y(k * ys);
+        ctx.strokeStyle = k === 0 ? '#94a3b8' : '#e2e8f0';
         ctx.beginPath(); ctx.moveTo(M.l, py); ctx.lineTo(M.l + pw, py); ctx.stroke();
-        ctx.fillStyle = '#64748b';
-        ctx.fillText(fmtVal(y), M.l - 4, py);
+        ctx.fillStyle = '#334155';
+        ctx.fillText((k * ys).toVN(yd), M.l - 6, py);
       }
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'alphabetic';
-      const xs = niceStep(v1 - v0, Math.max(2, pw / 90));
-      for (let x = Math.ceil(v0 / xs) * xs; x <= v1; x += xs) {
-        const px = X(x);
-        ctx.strokeStyle = 'rgba(51,65,85,0.35)';
+      ctx.textBaseline = 'top';
+      const xs = niceStep(v1 - v0, Math.max(2, pw / 70)), xd = stepDecimals(xs);
+      for (let k = Math.ceil(v0 / xs - 1e-9); k * xs <= v1 + 1e-9; k++) {
+        const px = X(k * xs);
+        ctx.strokeStyle = '#eef2f7';
         ctx.beginPath(); ctx.moveTo(px, M.t); ctx.lineTo(px, M.t + ph); ctx.stroke();
-        ctx.fillStyle = '#64748b';
-        ctx.fillText(`${x.toFixed(xs < 1 ? 1 : 0)}s`, px, p.h - 3);
+        ctx.fillStyle = '#334155';
+        ctx.fillText((k * xs).toVN(xd), px, M.t + ph + 5);
       }
+      ctx.strokeStyle = '#64748b';
+      ctx.beginPath(); ctx.moveTo(M.l, M.t); ctx.lineTo(M.l, M.t + ph); ctx.lineTo(M.l + pw, M.t + ph); ctx.stroke();
 
-      // Đường cong từng chuỗi (khi quá nhiều mẫu mỗi pixel: gom min/max theo bucket)
+      // Tên trục
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `12px ${PLOT_CFG.font}`;
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('Thời gian (s)', M.l + pw / 2, h - 3);
+      ctx.save();
+      ctx.translate(14, M.t + ph / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(def.axis, 0, 0);
+      ctx.restore();
+
+      // Đường cong (khi quá nhiều mẫu mỗi điểm ảnh: gom min/max theo nhóm mẫu để không mất đỉnh)
       ctx.save();
       ctx.beginPath(); ctx.rect(M.l, M.t, pw, ph); ctx.clip();
-      p.stats = [];
-      for (const s of p.def.series) {
+      ctx.lineJoin = 'round';
+      const stats = [];
+      for (const s of def.series) {
         const arr = data.cols[s.col];
         ctx.strokeStyle = s.color;
-        ctx.lineWidth = s.dashed ? 1.3 : 1.6;
-        ctx.setLineDash(s.dashed ? [5, 3] : []);
+        // Đường đầu vẽ dày, đường sau vẽ mảnh đè lên: hai đường trùng nhau vẫn thấy được cả hai
+        ctx.lineWidth = def.series.length > 1 && s === def.series[0] ? 2.6 : 1.3;
+        ctx.setLineDash(s.dashed ? [6, 3] : []);
         ctx.beginPath();
-        const n = i1 - i0 + 1;
-        const bucket = Math.max(1, Math.floor(n / (pw * 1.5)));
-        let started = false;
+        const bucket = Math.max(1, Math.floor((i1 - i0 + 1) / (pw * 1.5)));
+        let started = false, sumSq = 0, cnt = 0;
         const lineTo = (i, v) => {
           const px = X(t[i] - t0), py = Y(v);
           if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
         };
-        let sumSq = 0, cnt = 0, mn = Infinity, mx = -Infinity;
         for (let b = i0; b <= i1; b += bucket) {
           const e = Math.min(i1, b + bucket - 1);
           let lo = -1, hi = -1, lov = Infinity, hiv = -Infinity;
@@ -2765,20 +2992,68 @@
             const v = arr[i] * s.scale;
             if (!Number.isFinite(v)) continue;
             sumSq += v * v; cnt++;
-            if (v < mn) mn = v; if (v > mx) mx = v;
             if (v < lov) { lov = v; lo = i; }
             if (v > hiv) { hiv = v; hi = i; }
           }
           if (lo < 0) { started = false; continue; }
-          if (bucket === 1) lineTo(lo, lov);
+          if (lo === hi) lineTo(lo, lov);
           else if (lo < hi) { lineTo(lo, lov); lineTo(hi, hiv); }
-          else { lineTo(hi, hiv); if (lo !== hi) lineTo(lo, lov); }
+          else { lineTo(hi, hiv); lineTo(lo, lov); }
         }
         ctx.stroke();
-        p.stats.push({ rms: cnt ? Math.sqrt(sumSq / cnt) : NaN, min: mn, max: mx });
+        stats.push({ rms: cnt ? Math.sqrt(sumSq / cnt) : NaN });
       }
       ctx.setLineDash([]);
       ctx.restore();
+
+      const metrics = compareMetrics(data, def, i0, i1);
+      if (opt.title) {
+        ctx.fillStyle = '#0f172a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `700 14px ${PLOT_CFG.font}`;
+        ctx.fillText(opt.title, w / 2, 14);
+      }
+      if (opt.legend) {
+        const items = def.series.map(s => ({ s, txt: labelOf(s) }));
+        drawLegend(ctx, items, M.l, 36, w - M.r, opt.note && metrics ? `RMSE ${metrics.rmse.toVN(2)}${unitOf(def)}` : '');
+      }
+      return { map: { L: M.l, T: M.t, pw, ph, ymin, ymax, dec: Math.min(4, Math.max(1, stepDecimals(niceStep(ymax - ymin, 200)))) }, stats, metrics };
+    }
+
+    // Chú giải: mẫu nét vẽ mang màu, chữ luôn màu đậm để dễ đọc
+    function drawLegend(ctx, items, x, y, right, rightText) {
+      ctx.textBaseline = 'middle';
+      ctx.font = `12px ${PLOT_CFG.font}`;
+      ctx.textAlign = 'left';
+      for (const { s, txt } of items) {
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash(s.dashed ? [6, 3] : []);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 20, y); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(txt, x + 25, y);
+        x += 25 + ctx.measureText(txt).width + 16;
+      }
+      if (rightText) {
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#475569';
+        ctx.fillText(rightText, right, y);
+      }
+    }
+
+    function drawPlotStatic(p) {
+      if (!AppState.rawData || p.w < 10 || p.h < 10) return;
+      const ctx = p.cache.getContext('2d');
+      ctx.setTransform(p.dpr, 0, 0, p.dpr, 0, 0);
+      const r = renderPlot(ctx, p.w, p.h, p.def, { v0: PlotState.view0, v1: PlotState.view1, margin: PLOT_CFG.margin });
+      p.map = r.map;
+      const u = unitOf(p.def);
+      const rms = p.def.series.map((s, k) => `${labelOf(s)} ${r.stats[k].rms.toVN(r.map.dec)}${u}`).join('; ');
+      p.foot.textContent = r.metrics
+        ? `Khi tải đã rời đất: ${compareText(r.metrics, u)}`
+        : (p.def.compare ? 'Đoạn đang xem không có lúc tải rời đất nên chưa tính sai số.' : `RMS đoạn đang xem: ${rms}`);
     }
 
     function drawPlotFrame(p) {
@@ -2799,17 +3074,17 @@
       const cur = AppState.currentIndex;
       const xc = X(t[cur] - t0);
       if (xc >= m.L && xc <= m.L + m.pw) {
-        ctx.strokeStyle = '#f43f5e';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 1.4;
         ctx.beginPath(); ctx.moveTo(xc, m.T); ctx.lineTo(xc, m.T + m.ph); ctx.stroke();
       }
 
-      // Con trỏ hover đồng bộ trên mọi biểu đồ
+      // Con trỏ chuột đồng bộ trên mọi biểu đồ
       const hi = PlotState.hoverIdx;
       if (hi !== null) {
         const xh = X(t[hi] - t0);
         if (xh >= m.L && xh <= m.L + m.pw) {
-          ctx.strokeStyle = 'rgba(226,232,240,0.55)';
+          ctx.strokeStyle = '#475569';
           ctx.setLineDash([3, 3]);
           ctx.lineWidth = 1;
           ctx.beginPath(); ctx.moveTo(xh, m.T); ctx.lineTo(xh, m.T + m.ph); ctx.stroke();
@@ -2818,43 +3093,85 @@
             const v = data.cols[s.col][hi] * s.scale;
             if (!Number.isFinite(v)) continue;
             ctx.fillStyle = s.color;
-            ctx.beginPath(); ctx.arc(xh, Y(v), 3, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(xh, Y(v), 3.5, 0, Math.PI * 2); ctx.fill();
           }
         }
       }
 
-      // Legend: tiêu đề + giá trị tại điểm hover (hoặc tại khung hình hiện tại)
       const idx = hi !== null ? hi : cur;
-      const ly = 12;
-      let lx = m.L + 2;
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'left';
-      ctx.font = '600 11px Inter, sans-serif';
-      ctx.fillStyle = '#e2e8f0';
-      const title = p.def.unit ? `${p.def.title} [${p.def.unit}]` : p.def.title;
-      ctx.fillText(title, lx, ly);
-      lx += ctx.measureText(title).width + 12;
-      ctx.font = '11px JetBrains Mono, monospace';
-      p.def.series.forEach((s) => {
-        ctx.fillStyle = s.color;
-        if (s.dashed) { ctx.fillRect(lx, ly - 1, 3, 2); ctx.fillRect(lx + 5, ly - 1, 3, 2); }
-        else ctx.fillRect(lx, ly - 4, 8, 8);
-        lx += 12;
-        const txt = `${s.label}=${fmtVal(data.cols[s.col][idx] * s.scale)}`;
-        ctx.fillText(txt, lx, ly);
-        lx += ctx.measureText(txt).width + 12;
+      const items = p.def.series.map(s => {
+        const v = data.cols[s.col][idx] * s.scale;
+        return { s, txt: `${labelOf(s)}: ${Number.isFinite(v) ? v.toVN(m.dec) : '—'}` };
       });
-      ctx.textAlign = 'right';
-      ctx.fillStyle = '#64748b';
-      const st = p.stats && p.stats[0];
-      ctx.fillText(`t=${(t[idx] - t0).toFixed(2)}s${st ? `  rms ${fmtVal(st.rms)}` : ''}`, p.w - PLOT_MARGIN.r, ly);
+      drawLegend(ctx, items, m.L, 13, p.w - PLOT_CFG.margin.r, `t = ${(t[idx] - t0).toVN(2)} s`);
+    }
+
+    // --- 16. CHỌN VÀ TẢI BIỂU ĐỒ ---
+    function updatePickUI() {
+      const n = PlotState.picked.size;
+      document.getElementById('plot-pick-count').textContent = `Đã chọn ${n} biểu đồ`;
+      const btn = document.getElementById('btn-plot-download');
+      btn.disabled = n === 0;
+      btn.style.opacity = n === 0 ? '0.45' : '1';
+      const defs = currentDefs();
+      document.getElementById('chk-plot-all').checked = defs.length > 0 && defs.every(d => PlotState.picked.has(d.key));
+      for (const p of PlotState.plots) p.chk.checked = PlotState.picked.has(p.def.key);
+    }
+
+    const slug = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+      .replace(/α/g, 'alpha').replace(/β/g, 'beta').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
+    // mode: 'each' = mỗi biểu đồ một ảnh; 'cols2' / 'cols1' = ghép chung một ảnh, tự đánh (a), (b), ...
+    async function exportPlots(defs, mode) {
+      const data = AppState.rawData;
+      const E = PLOT_CFG;
+      const usable = defs.map(d => ({ ...d, series: d.series.filter(s => data.cols[s.col]) })).filter(d => d.series.length);
+      if (!usable.length) { showToast('Log đang mở không có tín hiệu của các biểu đồ đã chọn.', 'warn'); return; }
+      const stem = data.filename.replace(/\.csv$/i, '');
+      const note = document.getElementById('chk-plot-rmse').checked;
+      const draw = (ctx, def, title) => renderPlot(ctx, E.exportW, E.exportH, def,
+        { v0: PlotState.view0, v1: PlotState.view1, margin: E.exportMargin, title, legend: true, note });
+      const save = (cv, name) => new Promise(res => cv.toBlob(b => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(b);
+        a.download = `${name}.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        setTimeout(res, E.downloadGapMs);
+      }, 'image/png'));
+      if (mode === 'each') {
+        for (const def of usable) {
+          const cv = document.createElement('canvas');
+          cv.width = E.exportW * E.exportScale; cv.height = E.exportH * E.exportScale;
+          const ctx = cv.getContext('2d');
+          ctx.scale(E.exportScale, E.exportScale);
+          draw(ctx, def, def.title);
+          await save(cv, `${stem}_${slug(def.title)}`);
+        }
+      } else {
+        const nc = mode === 'cols2' ? Math.min(2, usable.length) : 1, nr = Math.ceil(usable.length / nc);
+        // Trình duyệt giới hạn cạnh canvas ở 16384 điểm ảnh: ghép nhiều hàng thì tự giảm độ phân giải
+        const k = Math.min(E.exportScale, 16000 / (nr * E.exportH));
+        const cv = document.createElement('canvas');
+        cv.width = Math.round(nc * E.exportW * k); cv.height = Math.round(nr * E.exportH * k);
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        usable.forEach((def, i) => {
+          ctx.setTransform(k, 0, 0, k, (i % nc) * E.exportW * k, Math.floor(i / nc) * E.exportH * k);
+          const tag = usable.length > 1 && i < 26 ? `(${String.fromCharCode(97 + i)}) ` : '';
+          draw(ctx, def, tag + def.title);
+        });
+        await save(cv, `${stem}_ghep_${usable.length}_bieu_do`);
+      }
+      showToast(`Đã tạo ảnh cho ${usable.length} biểu đồ (đoạn ${PlotState.view0.toVN(1)} – ${PlotState.view1.toVN(1)} s).`, 'success');
     }
 
     function attachPlotEvents(p) {
       const cv = p.canvas;
       const timeFromX = (clientX) => {
         const r = cv.getBoundingClientRect();
-        const m = p.map || { L: PLOT_MARGIN.l, pw: Math.max(1, p.w - PLOT_MARGIN.l - PLOT_MARGIN.r) };
+        const m = p.map || { L: PLOT_CFG.margin.l, pw: Math.max(1, p.w - PLOT_CFG.margin.l - PLOT_CFG.margin.r) };
         return PlotState.view0 + (clientX - r.left - m.L) / m.pw * (PlotState.view1 - PlotState.view0);
       };
       const idxFromTime = (tr) => {
@@ -2926,6 +3243,14 @@
       document.getElementById('toggle-plots-panel').addEventListener('click', () => setPlotsOpen(!PlotState.open));
       document.getElementById('btn-plot-close').addEventListener('click', () => setPlotsOpen(false));
       document.getElementById('btn-plot-reset').addEventListener('click', resetPlotZoom);
+      document.getElementById('btn-plot-flight').addEventListener('click', zoomToFlight);
+      document.getElementById('chk-plot-all').addEventListener('change', (e) => {
+        currentDefs().forEach(d => { if (e.target.checked) PlotState.picked.set(d.key, d); else PlotState.picked.delete(d.key); });
+        updatePickUI();
+      });
+      document.getElementById('btn-plot-clear').addEventListener('click', () => { PlotState.picked.clear(); updatePickUI(); });
+      document.getElementById('btn-plot-download').addEventListener('click', () =>
+        exportPlots(Array.from(PlotState.picked.values()), document.getElementById('sel-plot-layout').value));
       document.getElementById('plot-filter').addEventListener('input', (e) => {
         PlotState.filter = e.target.value;
         buildCustomList();
