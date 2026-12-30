@@ -88,6 +88,8 @@ flowchart LR
     D --> E["📦 Triển khai<br/>ONNX + node ROS 2"]
     E --> F["🎮 Bay với GCS<br/>PX4 + Gazebo + Simulink"]
     F --> G["🎬 Xem lại 3D<br/>đánh giá chuyến bay"]
+    G ~~~ Z["&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"]
+    style Z fill:none,stroke:none
 ```
 
 ## 1️⃣ Thu thập dữ liệu
@@ -125,6 +127,8 @@ Mở file trong VS Code, bấm **Run**. Script tự mở Simulink, PX4 và Gazeb
 ```mermaid
 flowchart LR
     A[CSV thô] --> B["Quy độ cao<br/>về mặt đất"] --> C["Giữ đoạn<br/>tải đã rời đất"] --> D["Lọc nhiễu,<br/>kiểm tra vật lý"] --> E["Tính nhãn moment<br/>từ mô hình động lực học"] --> F["Chia tập theo<br/>từng chuyến bay"]
+    F ~~~ Z["&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"]
+    style Z fill:none,stroke:none
 ```
 
 - 🏷️ **Nhãn moment** là phần chênh giữa động lực học có tải thật và mô hình danh định ([`dynamics_torch.py`](Training/dynamics_torch.py)), nên không phụ thuộc bộ điều khiển lúc thu.
@@ -145,6 +149,8 @@ flowchart LR
     M --> W["👁️ Góc và tốc độ góc lắc"]
     R --> T["💪 Moment bù<br/>= độ lệch × lực căng + phần dư nhỏ"]
     X -. lực căng .-> T
+    T ~~~ Z["&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"]
+    style Z fill:none,stroke:none
 ```
 
 Mạng không đoán thẳng moment. Nó tìm **độ lệch điểm treo** trước, rồi nhân với lực căng theo đúng công thức cơ học. Nhờ vậy mạng vẫn làm được khi độ lệch vượt nhẹ ra ngoài vùng đã học.
