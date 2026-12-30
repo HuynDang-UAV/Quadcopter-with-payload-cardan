@@ -95,7 +95,6 @@ SDF_PATH_FALLBACK = (r"\\wsl.localhost\Ubuntu-22.04\home\drone\PX4-Autopilot\Too
                      r"\x500_payload\model.sdf")
 WSL_FILE_DIR_NAME = "WSL File"             # sub-folder of the project holding the files that are copied to WSL
 REQUIRED_PROJECT_FILES = (INITPARAM_FILE, "collect_log.m", "tcn_run_callback.m", "update_x500_payload_sdf.m",
-                          WSL_FILE_DIR_NAME + "/tcn_node.py",
                           WSL_FILE_DIR_NAME + "/px4_matlab_bridge.py")   # the model .slx is added at run time
 
 # ---- Flight-log JSON (written by collect_log.m) ------------------------------------------------------------------
