@@ -38,7 +38,7 @@ TRAINING_DIR = PROJECT_DIR / "Training"
 CKPT_DIR_DEFAULT = TRAINING_DIR / "checkpoints_v3"
 CKPT_NAME_DEFAULT = "best_tcn_v3.pt"
 STATS_DEFAULT = TRAINING_DIR / "norm_dataset_v3" / "norm_stats.json"
-OUT_DIR_DEFAULT = PROJECT_DIR / "tcn_deploy_v3"
+OUT_DIR_DEFAULT = PROJECT_DIR / "Deploy" / "tcn_deploy_v3"
 ARTIFACTS = ("dual_rate_tcn_v3_streaming.onnx", "dual_rate_tcn_v3_streaming_init.npz")
 FEATURE_NAMES_V2 = [
     "acc_psi_x_norm", "acc_psi_y_norm", "T_psi_x_norm", "T_psi_y_norm", "T_psi_z_norm",

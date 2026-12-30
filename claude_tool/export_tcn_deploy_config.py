@@ -12,7 +12,7 @@ Bundle everything tcn_node.py needs into ONE folder so the node only depends on 
 
 Run on Windows with the training environment:
     C:\\Users\\ADMIN\\anaconda3\\envs\\torch_gpu\\python.exe export_tcn_deploy_config.py
-        [--ckpt_dir Training\\checkpoints_v2c] [--stats Training\\norm_dataset_qc\\norm_stats.json] [--out_dir tcn_deploy]
+        [--ckpt_dir Training\\checkpoints_v2c] [--stats Training\\norm_dataset_qc\\norm_stats.json] [--out_dir Deploy\\tcn_deploy]
 
 Single source of truth: normalisation statistics come from the checkpoint ("norm"), physical constants and QC
 clip limits from norm_stats.json. Nothing is re-derived here.
@@ -42,7 +42,7 @@ def main() -> None:
     ap.add_argument("--ckpt_dir", type=Path, default=TRAINING_DIR / "checkpoints_v2c")
     ap.add_argument("--ckpt_name", type=str, default="best_tcn_v4.pt")
     ap.add_argument("--stats", type=Path, default=TRAINING_DIR / "norm_dataset_qc" / "norm_stats.json")
-    ap.add_argument("--out_dir", type=Path, default=PROJECT_DIR / "tcn_deploy")
+    ap.add_argument("--out_dir", type=Path, default=PROJECT_DIR / "Deploy" / "tcn_deploy")
     args = ap.parse_args()
 
     ck = torch.load(args.ckpt_dir / args.ckpt_name, map_location="cpu", weights_only=False)

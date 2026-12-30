@@ -51,7 +51,7 @@ def corr(a, b):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("log", type=Path)
-    ap.add_argument("--deploy_dir", type=Path, default=PROJECT_DIR / "tcn_deploy")
+    ap.add_argument("--deploy_dir", type=Path, default=PROJECT_DIR / "Deploy" / "tcn_deploy")
     ap.add_argument("--stats", type=Path, default=TRAINING_DIR / "norm_dataset_qc" / "norm_stats.json")
     ap.add_argument("--save_csv", type=Path, default=None)
     ap.add_argument("--win_s", type=float, default=10.0, help="window length of the per-window table [s]")

@@ -42,8 +42,8 @@ from tcn_node_v3 import TcnStreamCoreV3, N_IN  # noqa: E402
 from tcn_replay_csv_v3 import make_cfg, MSG_COLUMNS, VEL_COLUMNS  # noqa: E402
 
 # PARAMETERS ---------------------------------------------------------------------------------------------
-DEPLOY_V1_DEFAULT = PROJECT_DIR / "tcn_deploy"
-DEPLOY_V3_DEFAULT = PROJECT_DIR / "tcn_deploy_v3"
+DEPLOY_V1_DEFAULT = PROJECT_DIR / "Deploy" / "tcn_deploy"
+DEPLOY_V3_DEFAULT = PROJECT_DIR / "Deploy" / "tcn_deploy_v3"
 STATS_V3 = PROJECT_DIR / "Training" / "norm_dataset_v3" / "norm_stats.json"
 CAMPAIGNS_DEFAULT = [PROJECT_DIR / "collector_logs" / "fly_campaign_20261210_160252.json",     # E1 eccentric (lx=0.02, ly=-0.02)
                      PROJECT_DIR / "collector_logs" / "fly_campaign_20261210_164905.json"]     # E1 concentric

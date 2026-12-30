@@ -20,7 +20,7 @@ import pandas as pd
 # PARAMETERS
 # ----------------------------------------------------------------------------------------------------------------------
 PROJECT_DIR = Path(__file__).resolve().parent.parent
-DEPLOY_DIR = PROJECT_DIR / "tcn_deploy"
+DEPLOY_DIR = PROJECT_DIR / "Deploy" / "tcn_deploy"
 ARMED_U1_MIN_N = 1.0
 CRUISE_WINDOW_S = (13.0, 90.0)   # [s after take-off] window over which the output is averaged
 MSG_COLS = ["time", "att_roll", "att_pitch", "att_yaw", "rate_p", "rate_q", "rate_r", "acc_x", "acc_y", "acc_z",

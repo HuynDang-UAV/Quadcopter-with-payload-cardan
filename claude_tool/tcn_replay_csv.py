@@ -51,7 +51,7 @@ def csv_to_messages(df: pd.DataFrame) -> np.ndarray:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("csv", nargs="?", type=Path, default=None)
-    ap.add_argument("--deploy_dir", type=Path, default=PROJECT_DIR / "tcn_deploy")
+    ap.add_argument("--deploy_dir", type=Path, default=PROJECT_DIR / "Deploy" / "tcn_deploy")
     ap.add_argument("--stats", type=Path, default=TRAINING_DIR / "norm_dataset_qc" / "norm_stats.json")
     ap.add_argument("--save_csv", type=Path, default=None)
     ap.add_argument("--steady_from", type=int, default=700, help="rows >= this index inside a segment count as 'steady' (full window)")

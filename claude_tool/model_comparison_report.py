@@ -33,7 +33,7 @@ from scipy import stats as sst
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 LOG_ROOT = PROJECT_DIR / "matlab_simulink_log"
 STATS_JSON = PROJECT_DIR / "Training" / "norm_dataset_v3" / "norm_stats.json"
-FEATURE_BUNDLE = PROJECT_DIR / "tcn_deploy_v3"      # only used to rebuild the input features that locate the label rows
+FEATURE_BUNDLE = PROJECT_DIR / "Deploy" / "tcn_deploy_v3"      # only used to rebuild the input features that locate the label rows
 CORE_ALT_FRAC = 0.85
 CORE_LATE_FROM_S = 40.0
 EARLY_S = 30.0

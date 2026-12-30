@@ -38,7 +38,7 @@ import preprocess_dataset_v3 as pp  # noqa: E402
 from tcn_node_v3 import TcnStreamCoreV3, N_IN  # noqa: E402
 
 # PARAMETERS ---------------------------------------------------------------------------------------------
-DEPLOY_DIR_DEFAULT = PROJECT_DIR / "tcn_deploy_v3"
+DEPLOY_DIR_DEFAULT = PROJECT_DIR / "Deploy" / "tcn_deploy_v3"
 STATS_DEFAULT = TRAINING_DIR / "norm_dataset_v3" / "norm_stats.json"
 DEFAULT_CSV_DIR = PROJECT_DIR / "Dataset_Simulink_Auto_V2" / "ob_type_01"
 STEADY_FROM_DEFAULT = 700
