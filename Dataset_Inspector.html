@@ -269,7 +269,12 @@ function summarize(P, name) {
   o.n = n; o.dur = t[n - 1] - t[0]; o.dt_med = dtMed; o.dt_max = dtMax; o.dt_ratio = dtMax / dtMed; o.nonfinite = nonfinite;
   const fs = 1 / dtMed;
   // altitude core window
-  const alt = new Float64Array(n); for (let i = 0; i < n; i++) alt[i] = -C.pos_z[i];
+  // altitude above the GROUND LEVEL OF THIS FILE: pos_z of the Collect logs starts at a random offset (-1.7..+1.6 m, PX4 local origin), so the
+  // absolute -pos_z mis-places the take-off and the core window; the reference is the median pos_z of the first GROUND_REF_ROWS rows (drone still on the ground)
+  const nRef = Math.max(1, Math.min(n, CFG.GROUND_REF_ROWS)); let z0 = 0;
+  if (CFG.REBASE_Z) z0 = medianOf(C.pos_z.subarray(0, nRef));
+  o.z0_m = -z0;
+  const alt = new Float64Array(n); for (let i = 0; i < n; i++) alt[i] = -(C.pos_z[i] - z0);
   const altMed = medianOf(alt);
   let iUp = -1, iDn = -1;
   for (let i = 0; i < n; i++) if (alt[i] >= CFG.CORE_ALT_FRAC * altMed) { if (iUp < 0) iUp = i; iDn = i; }
@@ -334,13 +339,36 @@ function summarize(P, name) {
     if (px[i] < xmin) xmin = px[i]; if (px[i] > xmax) xmax = px[i];
     if (py[i] < ymin) ymin = py[i]; if (py[i] > ymax) ymax = py[i];
   }
-  o.alt_min = -zmax; o.alt_max = -zmin; o.x_range = xmax - xmin; o.y_range = ymax - ymin;
+  o.alt_min = -(zmax - z0); o.alt_max = -(zmin - z0); o.x_range = xmax - xmin; o.y_range = ymax - ymin;
   o.true_mp = medianOf(sub(C.true_mp)); o.true_l = medianOf(sub(C.true_l)); o.true_lx = medianOf(sub(C.true_lx)); o.true_ly = medianOf(sub(C.true_ly));
   o.mp_hat_med = medianOf(sub(C.mp_hat));
   o.u1_resid = o.u1_median - (CFG.PHYS.MQ_KG + o.true_mp) * CFG.PHYS.G;   // hover thrust minus (mq + mp) g
+  // hook moment the attitude loop has to carry, and the torque it actually holds in the late core (V4: integral action -> equal to the need)
+  const TK = CFG.TAKEOFF;
+  o.ecc = Math.hypot(o.true_lx, o.true_ly);
+  o.need_nm = o.true_mp * CFG.PHYS.G * o.ecc;
+  const l0 = a + Math.floor((1 - TK.LATE_FRAC) * m);
+  const txHold = medianOf(C.tau_x.subarray(l0, b)), tyHold = medianOf(C.tau_y.subarray(l0, b));
+  o.tau_hold_nm = Math.hypot(txHold, tyHold);
+  // take-off: payload off the ground at t_free; peak airframe tilt in [t_free - PRE_S, t_free + POST_S]; how much of the hold torque is already present
+  o.t_free_s = NaN; o.takeoff_peak_tilt = NaN; o.takeoff_swing_free = NaN; o.takeoff_swing_peak = NaN; o.tau_conv_free = NaN;
+  const thrAlt = o.true_l + TK.FREE_MARGIN_M; let iF = -1;
+  for (let i = 0; i < n; i++) if (alt[i] > thrAlt) { iF = i; break; }
+  if (iF >= 0) {
+    const i0 = Math.max(0, iF - Math.round(TK.PRE_S * fs)), i1 = Math.min(n - 1, iF + Math.round(TK.POST_S * fs)), iw = Math.min(n - 1, iF + Math.max(1, Math.round(TK.CONV_WIN_S * fs)));
+    o.t_free_s = t[iF] - t[0];
+    o.takeoff_peak_tilt = maxOf(tiltAll.subarray(i0, i1 + 1));
+    o.takeoff_swing_free = swingAll[iF];
+    o.takeoff_swing_peak = maxOf(swingAll.subarray(iF, i1 + 1));
+    if (o.tau_hold_nm >= TK.MIN_HOLD_NM) {
+      let sx = 0, sy = 0; for (let i = iF; i <= iw; i++) { sx += C.tau_x[i]; sy += C.tau_y[i]; }
+      const cnt = iw - iF + 1; o.tau_conv_free = Math.hypot(sx / cnt, sy / cnt) / o.tau_hold_nm;
+    }
+  }
   const Sa = spectrum(alpha), Sb = spectrum(beta);
   const da_ = domFreq(Sa, fs, B.swing[0], B.swing[1]), db_ = domFreq(Sb, fs, B.swing[0], B.swing[1]);
   o.f_swing = da_.p >= db_.p ? da_.f : db_.f;
+  o.swing_band_deg = Math.sqrt(bandMs(Sa, fs, B.swingband[0], B.swingband[1]) + bandMs(Sb, fs, B.swingband[0], B.swingband[1]));   // RMS of the swing in the payload-mode band (swing-damper metric)
   // fixed-bin histograms: whole file and core only
   const Hall = makeHists(), Hcore = makeHists();
   addHist(Hall, speedAll, swingAll, acchAll, tiltAll, tauAll, 0, n - 1);
@@ -357,12 +385,19 @@ return { parseCsv: parseCsv, summarize: summarize, analyzeBuffer: analyzeBuffer,
 'use strict';
 // ===== PARAMETERS (pure data: it is also serialised into the Web Workers) =====
 const CFG = {
-  VERSION: 4,                                  // bump when core.js changes: invalidates the IndexedDB summary cache (v4: swing_zero_frac, swing_range_deg, tilt_p95)
+  VERSION: 6,                                  // bump when core.js changes: invalidates the IndexedDB summary cache (v4: swing_zero_frac, swing_range_deg, tilt_p95; v5: ecc, need_nm, tau_hold_nm, take-off metrics, swing_band_deg; v6: altitude referenced to the file's ground level, z0_m)
   ZERO_EPS_RAD: 1e-9,                          // |alpha| and |beta| below this count as "swing label = 0" (sensor/label missing)
   WORKERS_DEFAULT: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 2)),
+  REBASE_Z: true,                              // altitude = -(pos_z - pos_z[start]): reference the altitude to the ground level of each file (false = old absolute rule)
+  GROUND_REF_ROWS: 20,                         // first rows (0.16 s at 125 Hz, before arming) whose median pos_z is the ground reference
   CORE_ALT_FRAC: 0.85,                         // "flight core" = first..last sample with altitude >= frac * median altitude
-  BANDS: { hf: [3, 8], lf: [0.05, 3], swing: [0.1, 3] },   // Hz, in the logged (Simulink) time base
+  BANDS: { hf: [3, 8], lf: [0.05, 3], swing: [0.1, 3], swingband: [0.2, 1] },   // Hz, in the logged (Simulink) time base; swingband = the payload-mode band used by the swing-damper metric
   PHYS: { MQ_KG: 2.075, G: 9.81 },             // InitParam_v2.m: quad mass; hover thrust = (mq + mp) g
+  // Take-off block (V4 data: the attitude loop has integral action, so the hook moment is carried by the integrator and its build-up matters).
+  // t_free = first sample with altitude > L + FREE_MARGIN_M (payload off the ground; same rule as preprocess_dataset_v3.py, but on the altitude above the file's own ground level, as preprocess_dataset_v4.py).
+  TAKEOFF: { FREE_MARGIN_M: 0.15, PRE_S: 1.0, POST_S: 10.0, CONV_WIN_S: 0.5, LATE_FRAC: 0.5, MIN_HOLD_NM: 0.02 },
+  // Hook-moment need m_p g sqrt(lx^2+ly^2) [N m]; bins and target shares as in Training/preprocess_dataset_v4.py (need-stratified split)
+  NEED: { edges: [0.02, 0.2, 0.3], labels: ['< 0.02 (đồng tâm)', '0.02 – 0.2', '0.2 – 0.3', '≥ 0.3'], targets: [0.13, 0.58, 0.17, 0.12] },
   HIST: {                                      // fixed-bin row-level histograms stored per file (overflow goes to the last bin)
     speed: { max: 4, bins: 40 },               // m/s horizontal speed
     swing: { max: 60, bins: 60 },              // deg, payload swing magnitude hypot(alpha, beta)
@@ -371,14 +406,21 @@ const CFG = {
     tau: { max: 2, bins: 40 }                  // N m, |tau_xy|
   },
   HEAT: { xmax: 4, xbins: 16, ymax: 45, ybins: 15 },       // speed x swing density grid
-  EXPECTED: { mp: [0.01, 0.8], L: [0.5, 2.0], lx: [-0.05, 0.05], ly: [-0.05, 0.05], targetPerType: 100 },  // Collect V2 RANDOM_* ranges
+  EXPECTED: { mp: [0.01, 0.8], L: [0.5, 2.0], lx: [-0.05, 0.05], ly: [-0.05, 0.05], targetPerType: 100, ecc0: { frac: 0, half: 0.005 } },  // Collect V2 RANDOM_* ranges; ecc0 = share of concentric episodes (|lx|,|ly| <= half) of the collector
+  // Presets of the expected ranges per collector generation; applied automatically when exactly one folder is loaded (first regex that matches the folder name).
+  EXPECTED_PRESETS: [
+    { id: 'v5',  re: 'V5(_mini)?$',   label: 'Collect V5 (tích phân, lệch tới ±0.10 m, 12 % đồng tâm)', mp: [0.01, 0.8], L: [0.5, 2.0], lx: [-0.1, 0.1], ly: [-0.1, 0.1], targetPerType: 100, ecc0: { frac: 0.12, half: 0.005 } },
+    { id: 'v4',  re: 'V4$|V3I$',     label: 'Collect V3I / V4 (tích phân, 12 % đồng tâm)', mp: [0.01, 0.8], L: [0.5, 2.0], lx: [-0.05, 0.05], ly: [-0.05, 0.05], targetPerType: 100, ecc0: { frac: 0.12, half: 0.005 } },
+    { id: 'v2',  re: 'V2$',          label: 'Collect V2 (không tích phân)',                mp: [0.01, 0.8], L: [0.5, 2.0], lx: [-0.05, 0.05], ly: [-0.05, 0.05], targetPerType: 120, ecc0: { frac: 0, half: 0.005 } },
+    { id: 'v1',  re: 'Auto$',        label: 'Collect V1 (RANDOM_* chỉ ở episode đầu)',    mp: [0.2, 0.8],  L: [0.5, 2.0], lx: [-0.1, 0.1],   ly: [-0.1, 0.1],   targetPerType: 225, ecc0: { frac: 0, half: 0.005 } }
+  ],
   PARAM_BINS: 20,
   HEAT_PARAM_BINS: 8,                          // grid for mp x L and lx x ly coverage
   VERDICT: { ksWarn: 0.05, ksBad: 0.01, typeRatioWarn: 1.25, typeRatioBad: 2.0, fastSpeed: 2.0, fastShareWarn: 0.10, fastShareBad: 0.03 },
   ROBUST_Z: { thr: 6, keys: ['speed_p95', 'swing_rms', 'tilt_max', 'err_roll_rms', 'err_pitch_rms', 'rate_q_hf_rms', 'tau_p99', 'acc_h_p99'] },
   // Smart merge of several datasets (section 7). Defaults reflect this project (see notes in the merge panel).
   MERGE: {
-    ANCHOR_NAME_RE: 'V2',                      // a source whose folder name matches starts as "anchor" (kept whole), the others as "fill"
+    ANCHOR_NAME_RE: 'V2|V4',                      // a source whose folder name matches starts as "anchor" (kept whole), the others as "fill"
     OUT_DIR_NAME: 'Dataset_Merged',            // default name of the merged folder (preprocess_dataset_v3.py --raw_dir <this>)
     SEED: 1,                                   // tie-break seed of the greedy selection (reproducible)
     TARGET_N: 0,                               // 0 = stop automatically when no file brings the mix closer to the target
@@ -392,6 +434,7 @@ const CFG = {
       { id: 'L',    label: 'Chiều dài dây L',           key: 'true_l',    unit: 'm',   on: true, weight: 1,   edges: [0.875, 1.25, 1.625],  targets: [1, 1, 1, 1] },
       { id: 'ecc',  label: 'Độ lệch tâm √(lx²+ly²)',    key: 'ecc',       unit: 'm',   on: true, weight: 1,   edges: [0.005, 0.025, 0.045], targets: [0.15, 0.25, 0.30, 0.30] },
       { id: 'spd',  label: 'Vận tốc ngang P95',         key: 'speed_p95', unit: 'm/s', on: true, weight: 1,   edges: [0.8, 1.6, 2.4],       targets: [0.35, 0.40, 0.15, 0.10] },   // V1+V2 together hold only ~80-110 files above 1.6 m/s: higher shares are unreachable by merging
+      { id: 'need', label: 'Mô-men móc cần bù m_p·g·ecc',  key: 'need_nm',   unit: 'N·m', on: false, weight: 1,   edges: [0.02, 0.2, 0.3],      targets: [0.13, 0.58, 0.17, 0.12] },   // V4: the high-need bins are thin in the collection data
       { id: 'type', label: 'Loại quỹ đạo',              key: 'ob_type',   unit: '',    on: true, weight: 0.5, edges: [1.5, 2.5, 3.5, 4.5, 5.5], targets: [1, 1, 1, 1, 1, 1] }
     ]
   },
@@ -411,6 +454,7 @@ const CFG = {
     { id: 'thrust', short: 'Lực nâng lệch', key: 'u1_resid',      op: 'absgt', thr: 0.6,  on: true,  unit: 'N',     label: '|Lực nâng khi bay - (mq+mp)g| > ngưỡng (nhãn khối lượng nghi sai)' },
     { id: 'swz', short: 'Lắc = 0',      key: 'swing_zero_frac', op: 'gt', thr: 0.999, on: true, unit: '(tỉ lệ)', label: 'Góc lắc α = β = 0 trên hơn ngưỡng tỉ lệ số mẫu của cả file (nhãn cảm biến lắc bị mất)' },
     { id: 'swflat', short: 'Lắc phẳng', key: 'swing_range_deg', op: 'lt', thr: 0.01, on: true, unit: '°',   label: 'Biên độ dao động của α, β trong đoạn bay < ngưỡng (nhãn lắc đứng yên, không có dao động thật)' },
+    { id: 'tkoff', short: 'Cất cánh nghiêng', key: 'takeoff_peak_tilt', op: 'gt', thr: 45, on: false, unit: '°', label: 'Đỉnh nghiêng thân trong cửa sổ cất cánh (từ 1 s trước đến 10 s sau khi tải rời đất) > ngưỡng' },
     { id: 'dur', short: 'Quá ngắn',   key: 'dur',           op: 'lt',    thr: 40,   on: true,  unit: 's',     label: 'Thời lượng < ngưỡng' },
     { id: 'nan', short: 'NaN / Inf',    key: 'nonfinite',     op: 'gt',    thr: 0,    on: true,  unit: 'dòng',  label: 'Có dòng NaN / Inf' },
     { id: 'dt', short: 'Mất mẫu',     key: 'dt_ratio',      op: 'gt',    thr: 1.5,  on: true,  unit: '×',     label: 'Bước thời gian lớn nhất / trung vị > ngưỡng (mất mẫu)' },
@@ -865,9 +909,13 @@ const METRICS = [
   { key: 'err_roll_rms', label: 'Sai số bám roll RMS', unit: '°' }, { key: 'err_pitch_rms', label: 'Sai số bám pitch RMS', unit: '°' },
   { key: 'rate_q_hf_rms', label: 'Rung HF pitch-rate (3-8 Hz)', unit: 'rad/s' }, { key: 'rate_p_hf_rms', label: 'Rung HF roll-rate (3-8 Hz)', unit: 'rad/s' },
   { key: 'tau_p99', label: '|τxy| P99', unit: 'N·m' }, { key: 'u1_resid', label: 'Lực nâng - (mq+mp)g', unit: 'N' },
-  { key: 'f_swing', label: 'Tần số lắc chủ đạo', unit: 'Hz' }, { key: 'dur', label: 'Thời lượng file', unit: 's' }, { key: 'alt_median', label: 'Độ cao bay trung vị', unit: 'm' },
+  { key: 'f_swing', label: 'Tần số lắc chủ đạo', unit: 'Hz' }, { key: 'dur', label: 'Thời lượng file', unit: 's' }, { key: 'alt_median', label: 'Độ cao bay trung vị', unit: 'm' }, { key: 'z0_m', label: 'Độ lệch gốc pos_z đầu file (−pos_z)', unit: 'm' },
   { key: 'swing_zero_frac', label: 'Tỉ lệ mẫu có α = β = 0', unit: '' }, { key: 'swing_range_deg', label: 'Biên độ dao động nhãn lắc (đỉnh-đỉnh)', unit: '°' },
-  { key: 'tilt_p95', label: 'Nghiêng thân P95', unit: '°' }, { key: 'swing_p95', label: 'Lắc tải P95', unit: '°' }, { key: 'ecc', label: 'Độ lệch tâm √(lx²+ly²)', unit: 'm' }
+  { key: 'tilt_p95', label: 'Nghiêng thân P95', unit: '°' }, { key: 'swing_p95', label: 'Lắc tải P95', unit: '°' }, { key: 'ecc', label: 'Độ lệch tâm √(lx²+ly²)', unit: 'm' },
+  { key: 'need_nm', label: 'Mô-men móc cần bù m_p·g·ecc', unit: 'N·m' }, { key: 'err_roll_mean', label: 'Sai số tĩnh roll (sp − att) trung bình', unit: '°' }, { key: 'err_pitch_mean', label: 'Sai số tĩnh pitch (sp − att) trung bình', unit: '°' }, { key: 'tau_hold_nm', label: 'Mô-men giữ ở nửa sau đoạn bay |τxy|', unit: 'N·m' },
+  { key: 't_free_s', label: 'Thời điểm tải rời đất', unit: 's' }, { key: 'takeoff_peak_tilt', label: 'Đỉnh nghiêng thân quanh lúc tải rời đất', unit: '°' },
+  { key: 'takeoff_swing_free', label: 'Góc lắc lúc tải rời đất', unit: '°' }, { key: 'takeoff_swing_peak', label: 'Đỉnh lắc 10 s đầu sau khi tải rời đất', unit: '°' },
+  { key: 'tau_conv_free', label: 'Tỉ lệ mô-men giữ đã có lúc tải rời đất', unit: '' }, { key: 'swing_band_deg', label: 'Lắc RMS trong dải 0.2–1 Hz', unit: '°' }
 ];
 const metricLabel = k => { const m = METRICS.find(x => x.key === k); return m ? m.label + ' (' + m.unit + ')' : k; };
 const HIST_LABEL = { speed: ['Vận tốc ngang', 'm/s'], swing: ['Biên độ lắc tải √(α²+β²)', '°'], acc: ['Gia tốc ngang', 'm/s²'], tilt: ['Nghiêng thân', '°'], tau: ['Mô-men điều khiển |τxy|', 'N·m'] };
@@ -884,11 +932,14 @@ const S = {
 const CORE = new Function('CFG', $('#core-src').textContent)(CFG);
 
 // ---------- statistics ----------
-function ksUniform(vals, lo, hi) {
+// conc = { frac, half }: mixture (1 - frac) * U[lo, hi] + frac * U[-half, half] (episodes with a concentric payload hook, V3I / V4 collectors)
+function ksUniform(vals, lo, hi, conc) {
   const n = vals.length; if (n < 5) return { n, D: NaN, p: NaN, out: 0 };
   const s = Float64Array.from(vals).sort(); let D = 0, out = 0;
+  const cf = conc && conc.frac > 0 ? conc.frac : 0, ch = conc && conc.half > 0 ? conc.half : 0;
   for (let i = 0; i < n; i++) {
-    const F = Math.max(0, Math.min(1, (s[i] - lo) / (hi - lo))); if (s[i] < lo || s[i] > hi) out++;
+    let F = Math.max(0, Math.min(1, (s[i] - lo) / (hi - lo))); if (s[i] < lo || s[i] > hi) out++;
+    if (cf > 0) F = (1 - cf) * F + cf * Math.max(0, Math.min(1, (s[i] + ch) / (2 * ch)));
     D = Math.max(D, Math.abs((i + 1) / n - F), Math.abs(F - i / n));
   }
   const lam = (Math.sqrt(n) + 0.12 + 0.11 / Math.sqrt(n)) * D; let p = 0;
@@ -958,10 +1009,11 @@ function paramHist(key, label, unit, rng, w, plain, ents) {
   const lo0 = rng[0], hi0 = rng[1]; let lo = lo0, hi = hi0; for (const v of all) { if (v < lo) lo = v; if (v > hi) hi = v; }
   const nb = CFG.PARAM_BINS, edges = Array.from({ length: nb + 1 }, (_, i) => lo + (hi - lo) * i / nb);
   const groups = gs.groups.map((g, gi) => { const c = new Array(nb).fill(0); for (const v of per[gi]) { c[Math.min(nb - 1, Math.max(0, Math.floor((v - lo) / (hi - lo) * nb)))]++; } return { name: g.name, color: g.color, counts: c }; }).filter((g, i) => per[i].length);
-  const ks = ksUniform(all, lo0, hi0), st = statusOfP(ks.p);
+  const conc = (key === 'true_lx' || key === 'true_ly') && S.expected.ecc0 && S.expected.ecc0.frac > 0 ? S.expected.ecc0 : null;
+  const ks = ksUniform(all, lo0, hi0, conc), st = statusOfP(ks.p);
   const expectedPerBin = all.length * ((hi - lo) / nb) / (hi0 - lo0);
-  const cap = plain ? `n = ${all.length} file. Không có phân bố mục tiêu cho đại lượng này, chỉ để quan sát.` : isFinite(ks.D) ? `Kiểm định Kolmogorov–Smirnov so với phân bố đều trên [${lo0}, ${hi0}]: D = ${ks.D.toFixed(3)}, p = ${ks.p < 0.001 ? '<0.001' : ks.p.toFixed(3)} → ${STATUS[st][1].toLowerCase()}. n = ${ks.n} file${ks.out ? ', ' + ks.out + ' file nằm ngoài khoảng kỳ vọng' : ''}.` : 'Chưa đủ dữ liệu.';
-  return histChart({ w, h: 300, title: label, subtitle: 'Phân bố theo file (mỗi file tính một lần)', caption: cap, edges, groups, xLabel: label.split(' (')[0] + ' (' + unit + ')', yLabel: 'Số file', ref: plain ? null : expectedPerBin, refFrom: lo0, refTo: hi0, fmtX: v => +v.toPrecision(3), unit: 'file' });
+  const cap = plain ? `n = ${all.length} file. Không có phân bố mục tiêu cho đại lượng này, chỉ để quan sát.` : isFinite(ks.D) ? `Kiểm định Kolmogorov–Smirnov so với phân bố đều trên [${lo0}, ${hi0}]${conc ? ' trộn ' + (100 * conc.frac).toFixed(0) + ' % episode đồng tâm (|l| ≤ ' + conc.half + ' m); vạch kỳ vọng chưa tính cột đồng tâm' : ''}: D = ${ks.D.toFixed(3)}, p = ${ks.p < 0.001 ? '<0.001' : ks.p.toFixed(3)} → ${STATUS[st][1].toLowerCase()}. n = ${ks.n} file${ks.out ? ', ' + ks.out + ' file nằm ngoài khoảng kỳ vọng' : ''}.` : 'Chưa đủ dữ liệu.';
+  return histChart({ w, h: 300, title: label, subtitle: 'Phân bố theo file (mỗi file tính một lần)', caption: cap, edges, groups, xLabel: label.split(' (')[0] + (unit ? ' (' + unit + ')' : ''), yLabel: 'Số file', ref: plain ? null : expectedPerBin, refFrom: lo0, refTo: hi0, fmtX: v => +v.toPrecision(3), unit: 'file' });
 }
 function sampleHist(hk, w) {
   const vis = visible(), gs = groupSpec(), spec = CFG.HIST[hk], nb = spec.bins, scope = S.f.scope;
@@ -1033,6 +1085,25 @@ function defineCards() {
     const vis = visible(), mk = S.f.boxMetric, groups = typesPresent().map(t => ({ name: t + ' ' + (TYPE_NAMES[t] || ''), color: P.series[(t - 1) % P.series.length], vals: vis.filter(e => e.sum.ob_type === t).map(e => e.sum[mk]).filter(isFinite) }));
     return boxChart({ w, h: 330, title: metricLabel(mk) + ' theo loại quỹ đạo', subtitle: 'Hộp P25–P75, vạch đậm = trung vị, râu P5–P95', caption: 'Các loại quỹ đạo khác nhau về chế độ chuyển động; chọn chỉ số khác ở hộp chọn phía trên.', groups, xLabel: metricLabel(mk) });
   }, { ctrl: () => selectCtrl(METRICS, () => S.f.boxMetric, v => S.f.boxMetric = v) });
+  // --- take-off and hook moment (V4: the attitude loop has integral action; the compensator matters while the integrator has not converged) ---
+  card('need_bins', 'takeoff', w => {
+    const vis = visible(), N = CFG.NEED, nb = N.labels.length, cnt = new Array(nb).fill(0);
+    for (const e of vis) { const v = e.sum.need_nm; if (!isFinite(v)) continue; let b = 0; while (b < N.edges.length && v >= N.edges[b]) b++; cnt[b]++; }
+    const tot = cnt.reduce((a, b) => a + b, 0) || 1;
+    const cats = N.labels.map((l, i) => ({ name: l + ' N·m', value: cnt[i], color: P.series[i % P.series.length], extra: [{ value: (100 * cnt[i] / tot).toFixed(1) + ' %', label: 'chia sẻ (mục tiêu ' + (100 * N.targets[i]).toFixed(0) + ' %)' }] }));
+    return barChart({ w, h: 300, title: 'Số file theo nhu cầu mô-men móc m_p·g·√(l_x²+l_y²)', subtitle: 'Các bin trùng với bin chia tập của preprocess_dataset_v4.py', caption: 'Bin cao (≥ ' + N.edges[2] + ' N·m) là nơi bộ bù có ý nghĩa nhất và dữ liệu thường mỏng; chia sẻ mục tiêu: ' + N.targets.map(x => (100 * x).toFixed(0) + ' %').join(' / ') + '.', cats, xLabel: 'Số file' });
+  });
+  card('need_hold', 'takeoff', w => {
+    const vis = visible(), gs = groupSpec(), mx = Math.max(0.1, ...vis.map(e => e.sum.need_nm).filter(isFinite));
+    return scatterChart({ w, h: 340, title: 'Mô-men điều khiển giữ ở nửa sau đoạn bay so với nhu cầu mô-men móc', subtitle: 'Đường y = x: bộ điều khiển giữ đúng mô-men móc', caption: 'Ở trạng thái cân bằng mô-men điều khiển phải cân mô-men móc dù có hay không có tích phân (đo thử: tỉ số trung vị ≈ 0.9 ở V1, V2 và V4), nên đồ thị này kiểm tra nhãn tham số, không phân biệt có tích phân; sai số tĩnh sp − att mới là chỗ khác nhau. Độ dốc roll và pitch khác nhau (dị hướng ~1.1 / 0.69).', points: ptsOf(vis, gs, 'need_nm', 'tau_hold_nm'), groups: gs.groups, lines: [{ name: 'y = x', color: P.ink, pts: [[0, 0], [mx, mx]] }], xLabel: 'm_p·g·ecc (N·m)', yLabel: '|τxy| trung vị nửa sau đoạn bay (N·m)', onPick: pickPreview });
+  });
+  card('need_peak', 'takeoff', w => {
+    const vis = visible(), gs = groupSpec(), r = spearman(vis.map(e => e.sum.need_nm), vis.map(e => e.sum.takeoff_peak_tilt));
+    return scatterChart({ w, h: 340, title: 'Đỉnh nghiêng thân khi cất cánh so với nhu cầu mô-men móc', subtitle: 'Cửa sổ từ 1 s trước đến 10 s sau khi tải rời đất; Spearman = ' + fmt(r, 2), caption: 'Chuyến bay thật ở lệch tâm 0.05–0.08 m có đỉnh 29–50° (CLAUDE.md, E6–E9); nếu dữ liệu huấn luyện chỉ chạm vài chục độ ở nhu cầu cao thì pha cất cánh nằm ngoài phân bố.', points: ptsOf(vis, gs, 'need_nm', 'takeoff_peak_tilt'), groups: gs.groups, xLabel: 'm_p·g·ecc (N·m)', yLabel: 'Đỉnh nghiêng thân (°)', onPick: pickPreview });
+  });
+  card('conv_free', 'takeoff', w => paramHist('tau_conv_free', 'Tỉ lệ mô-men giữ đã có lúc tải rời đất', '', [0, 1.5], w, true));
+  card('t_free', 'takeoff', w => paramHist('t_free_s', 'Thời điểm tải rời đất từ đầu file (s)', 's', [0, 16], w, true));
+  card('swing_free', 'takeoff', w => paramHist('takeoff_swing_free', 'Góc lắc lúc tải rời đất (°)', '°', [0, 60], w, true));
   // --- physics ---
   card('phys_f', 'physics', w => {
     const vis = visible(), gs = groupSpec(), g = CFG.PHYS.G, curve = Array.from({ length: 30 }, (_, i) => { const L = 0.5 + 1.6 * i / 29; return [L, Math.sqrt(g / L) / (2 * Math.PI)]; });
@@ -1337,7 +1408,7 @@ function renderMergeResult() {
 }
 
 // ---------- DOM: static skeleton ----------
-const SECTIONS = [['overview', '1. Tổng quan'], ['params', '2. Cân bằng tham số'], ['regime', '3. Chế độ động học'], ['physics', '4. Nhất quán vật lý'], ['quality', '5. Chất lượng và bất thường'], ['files', '6. Danh sách file và xoá'], ['merge', '7. Gộp nhiều dataset']];
+const SECTIONS = [['overview', '1. Tổng quan'], ['params', '2. Cân bằng tham số'], ['regime', '3. Chế độ động học'], ['takeoff', '3b. Cất cánh và mô-men móc'], ['physics', '4. Nhất quán vật lý'], ['quality', '5. Chất lượng và bất thường'], ['files', '6. Danh sách file và xoá'], ['merge', '7. Gộp nhiều dataset']];
 function buildSkeleton() {
   const nav = $('#nav'); nav.replaceChildren(...SECTIONS.map(s => h('a', { href: '#sec-' + s[0], text: s[1] })));
   const main = $('#main'); main.replaceChildren();
@@ -1385,8 +1456,18 @@ function saveCsv(c) {
 
 // ---------- overview ----------
 function verdictRows(vis) {
-  const rows = [], mk = (key, label, rng) => { const ks = ksUniform(vis.map(e => e.sum[key]).filter(isFinite), rng[0], rng[1]); const st = statusOfP(ks.p); rows.push({ label, st, text: isFinite(ks.D) ? `KS D = ${ks.D.toFixed(3)}, p = ${ks.p < 0.001 ? '<0.001' : ks.p.toFixed(3)}` + (ks.out ? `, ${ks.out} file ngoài khoảng kỳ vọng` : '') : 'chưa đủ dữ liệu' }); };
+  const rows = [], mk = (key, label, rng) => { const ec = S.expected.ecc0, ks = ksUniform(vis.map(e => e.sum[key]).filter(isFinite), rng[0], rng[1], (key === 'true_lx' || key === 'true_ly') && ec && ec.frac > 0 ? ec : null); const st = statusOfP(ks.p); rows.push({ label, st, text: isFinite(ks.D) ? `KS D = ${ks.D.toFixed(3)}, p = ${ks.p < 0.001 ? '<0.001' : ks.p.toFixed(3)}` + (ks.out ? `, ${ks.out} file ngoài khoảng kỳ vọng` : '') : 'chưa đủ dữ liệu' }); };
   mk('true_mp', 'Khối lượng tải m_p', S.expected.mp); mk('true_l', 'Chiều dài dây L', S.expected.L); mk('true_lx', 'Lệch tâm l_x', S.expected.lx); mk('true_ly', 'Lệch tâm l_y', S.expected.ly);
+  if (sources().length > 1) rows.push({ label: 'Nhiều nguồn đang hiển thị', st: 'na', text: 'các kiểm định KS bên dưới so với MỘT khoảng kỳ vọng chung (bộ thu khác nhau có khoảng khác nhau): chỉ lọc một nguồn ở thanh lọc để đọc đúng' });
+  const ec0 = S.expected.ecc0;
+  if (ec0 && ec0.frac > 0 && vis.length >= 5) {
+    const k0 = vis.filter(e => Math.abs(e.sum.true_lx) <= ec0.half && Math.abs(e.sum.true_ly) <= ec0.half).length, n0 = vis.length, pr0 = k0 / n0, z0 = (pr0 - ec0.frac) / Math.sqrt(ec0.frac * (1 - ec0.frac) / n0);
+    rows.push({ label: 'Tỉ lệ file đồng tâm', st: Math.abs(z0) > 3 ? 'bad' : Math.abs(z0) > 2 ? 'warn' : 'ok', text: k0 + '/' + n0 + ' = ' + (100 * pr0).toFixed(1) + ' % (kỳ vọng ' + (100 * ec0.frac).toFixed(0) + ' %, z = ' + z0.toFixed(1) + ')' });
+  }
+  { // hook-moment need coverage: the high-need bins are where the compensator matters and where the data are thin
+    const nd = vis.map(e => e.sum.need_nm).filter(isFinite), hi = nd.filter(v => v >= CFG.NEED.edges[2]).length, tg = CFG.NEED.targets[3];
+    if (nd.length >= 5) rows.push({ label: 'Mô-men móc cao (≥ ' + CFG.NEED.edges[2] + ' N·m)', st: hi / nd.length < 0.5 * tg ? 'bad' : hi / nd.length < tg ? 'warn' : 'ok', text: hi + '/' + nd.length + ' file = ' + (100 * hi / nd.length).toFixed(1) + ' % (mục tiêu ≥ ' + (100 * tg).toFixed(0) + ' %, tính theo m_p·g·√(l_x²+l_y²))' });
+  }
   const tc = typesPresent().map(t => vis.filter(e => e.sum.ob_type === t).length), mx = Math.max(...tc, 0), mn = Math.min(...tc, Infinity), ratio = mn > 0 ? mx / mn : Infinity;
   rows.push({ label: 'Cân bằng loại quỹ đạo', st: !tc.length ? 'na' : ratio >= CFG.VERDICT.typeRatioBad ? 'bad' : ratio >= CFG.VERDICT.typeRatioWarn ? 'warn' : 'ok', text: 'nhiều nhất / ít nhất = ' + (isFinite(ratio) ? ratio.toFixed(2) : '∞') });
   let tot = 0, fast = 0; const nb = CFG.HIST.speed.bins, bw = CFG.HIST.speed.max / nb;
@@ -1433,12 +1514,20 @@ function renderRules() {
     h('p', { class: 'muted', text: 'Mọi chỉ số tính trên đoạn đã lên độ cao (từ lúc đạt ' + (100 * CFG.CORE_ALT_FRAC) + ' % độ cao bay trung vị đến lúc rời mức đó), vì pha cất cánh luôn có lắc 60–85° khi tải còn ở mặt đất. Đổi ngưỡng sẽ cập nhật ngay mọi biểu đồ.' }),
     h('table', { class: 'rt' }, h('thead', {}, h('tr', {}, h('th', { text: 'Bật' }), h('th', { text: 'Quy tắc' }), h('th', { text: 'Ngưỡng' }), h('th', { text: 'Số file' }))), h('tbody', {}, S.rules.map(row), rz, tr)),
     h('h3', { text: 'Khoảng tham số kỳ vọng (dùng cho kiểm định phân bố đều)' }),
-    h('div', { class: 'exps' }, ei('mp', 'm_p (kg)'), ei('L', 'L (m)'), ei('lx', 'l_x (m)'), ei('ly', 'l_y (m)'), h('label', { class: 'exp' }, 'Mục tiêu / loại ', h('input', { type: 'number', class: 'num', value: exp.targetPerType, onchange: ev => { const v = parseInt(ev.target.value); if (v > 0) { exp.targetPerType = v; renderAll(); } } }))));
+    h('div', { class: 'exps' }, (() => { const sel = h('select', { class: 'sel', 'aria-label': 'preset khoảng kỳ vọng' }, h('option', { value: '', text: 'Preset theo bộ thu…' }), CFG.EXPECTED_PRESETS.map(q => h('option', { value: q.id, text: q.label }))); sel.onchange = () => { if (sel.value) { applyPreset(sel.value); renderAll(); } }; return sel; })(), ei('mp', 'm_p (kg)'), ei('L', 'L (m)'), ei('lx', 'l_x (m)'), ei('ly', 'l_y (m)'), h('label', { class: 'exp' }, 'Đồng tâm ', h('input', { type: 'number', class: 'num', step: '0.01', value: exp.ecc0.frac, onchange: ev => { const v = parseFloat(ev.target.value); if (isFinite(v) && v >= 0 && v < 1) { exp.ecc0.frac = v; renderAll(); } } })), h('label', { class: 'exp' }, 'Mục tiêu / loại ', h('input', { type: 'number', class: 'num', value: exp.targetPerType, onchange: ev => { const v = parseInt(ev.target.value); if (v > 0) { exp.targetPerType = v; renderAll(); } } }))));
+}
+function applyPreset(id) {
+  const q = CFG.EXPECTED_PRESETS.find(x => x.id === id); if (!q) return;
+  S.expected = { mp: q.mp.slice(), L: q.L.slice(), lx: q.lx.slice(), ly: q.ly.slice(), targetPerType: q.targetPerType, ecc0: Object.assign({}, q.ecc0) };
+}
+function autoPreset(rootName) {   // single loaded folder: pick the expected ranges of the collector generation from its name
+  if (S.roots.length !== 1) return;
+  const q = CFG.EXPECTED_PRESETS.find(x => new RegExp(x.re, 'i').test(rootName)); if (q) applyPreset(q.id);
 }
 function refreshFlags() { recomputeFlags(); for (const id of Array.from(S.sel)) { const e = S.entries.find(x => x.id === id); if (!e) S.sel.delete(id); } renderAll(); }
 
 // ---------- file table ----------
-const COLS = [['name', 'File'], ['ob_type', 'Loại'], ['true_mp', 'm_p'], ['true_l', 'L'], ['true_lx', 'l_x'], ['true_ly', 'l_y'], ['dur', 'Thời lượng s'], ['speed_p95', 'v P95'], ['swing_rms', 'Lắc RMS°'], ['swing_zero_frac', 'Lắc=0'], ['tilt_max', 'Nghiêng max°'], ['rate_q_hf_rms', 'Rung HF'], ['ts_ms', 'Thời điểm thu']];
+const COLS = [['name', 'File'], ['ob_type', 'Loại'], ['true_mp', 'm_p'], ['true_l', 'L'], ['true_lx', 'l_x'], ['true_ly', 'l_y'], ['dur', 'Thời lượng s'], ['speed_p95', 'v P95'], ['swing_rms', 'Lắc RMS°'], ['swing_zero_frac', 'Lắc=0'], ['tilt_max', 'Nghiêng max°'], ['rate_q_hf_rms', 'Rung HF'], ['need_nm', 'Cần bù N·m'], ['takeoff_peak_tilt', 'Đỉnh cất cánh°'], ['tau_conv_free', 'τ có sẵn'], ['ts_ms', 'Thời điểm thu']];
 const colVal = (e, k) => k === 'name' ? e.name : (e.sum ? e.sum[k] : NaN);
 const ruleName = id => id === 'err' ? 'lỗi đọc' : id === 'rz' ? 'ngoại lai' : id === 'time' ? 'khung giờ' : (S.rules.find(r => r.id === id) || { id }).id;
 function renderFiles() {
@@ -1535,7 +1624,7 @@ async function openPreview(id) {
   let P_; try { const f = await getFile(e); P_ = CORE.parseCsv(await f.arrayBuffer()); } catch (err) { dlg.replaceChildren(h('p', { class: 'err', text: 'Không đọc được file: ' + err.message }), h('button', { class: 'btn', onclick: () => dlg.close() }, 'Đóng')); return; }
   const C = P_.cols, t = C.time, n = P_.n, s = e.sum || {}, D = 180 / Math.PI;
   const mapc = (a, f) => { const o = new Float64Array(n); for (let i = 0; i < n; i++) o[i] = f(a, i); return o; };
-  const speed = mapc(null, (_, i) => Math.hypot(C.vel_x[i], C.vel_y[i])), alt = mapc(null, (_, i) => -C.pos_z[i]);
+  const speed = mapc(null, (_, i) => Math.hypot(C.vel_x[i], C.vel_y[i])), alt = mapc(null, (_, i) => -(C.pos_z[i] - (CFG.REBASE_Z ? C.pos_z[0] : 0)));
   const shade = s.climb_s != null ? [[t[0] + s.climb_s, t[n - 1] - s.descent_s]] : [];
   const W = Math.min(900, innerWidth - 80), mkc = (title, series, yl) => lineChart({ w: W, h: 230, title, series, shade, xLabel: 'Thời gian (s)', yLabel: yl, subtitle: shade.length ? 'Vùng tô nhạt = đoạn bay dùng để tính chỉ số' : '' }).svg;
   const SC = P.series;
@@ -1586,9 +1675,9 @@ function loadSettings() {
   try {
     const j = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); if (!j) return;
     for (const r of j.rules || []) { const t = S.rules.find(x => x.id === r.id); if (t) { t.thr = r.thr; t.on = r.on; } }
-    if (j.robust) S.robust = j.robust; if (j.expected) S.expected = j.expected; if (j.scope) S.f.scope = j.scope; if (j.colorBy) S.f.colorBy = j.colorBy; if (j.workers) S.nWorkers = j.workers;
+    if (j.robust) S.robust = j.robust; if (j.expected) S.expected = Object.assign({ ecc0: { frac: 0, half: 0.005 } }, j.expected); if (j.scope) S.f.scope = j.scope; if (j.colorBy) S.f.colorBy = j.colorBy; if (j.workers) S.nWorkers = j.workers;
     if (j.theme) setTheme(j.theme);
-    if (j.merge) { const m = j.merge, M = S.merge; if (m.sources) M.sources = m.sources; if (m.elig) M.elig = Object.assign(M.elig, m.elig); if (Array.isArray(m.axes) && m.axes.length === M.axes.length) M.axes = m.axes;
+    if (j.merge) { const m = j.merge, M = S.merge; if (m.sources) M.sources = m.sources; if (m.elig) M.elig = Object.assign(M.elig, m.elig); if (Array.isArray(m.axes)) for (const ax of m.axes) { const i = M.axes.findIndex(x => x.id === ax.id); if (i >= 0) M.axes[i] = Object.assign({}, M.axes[i], ax); }
       for (const k of ['targetN', 'stopScore', 'seed', 'outName']) if (m[k] != null) M[k] = m[k]; }
   } catch (_) { }
 }
@@ -1618,7 +1707,7 @@ async function analyze(queue, onTick) {
 async function ingest(rootName, items, rootHandle) {
   if (S.loading) { alert('Đang nạp dữ liệu, hãy đợi hoặc bấm Huỷ.'); return; }
   S.entries = S.entries.filter(e => e.root !== rootName); S.roots = S.roots.filter(r => r.name !== rootName);
-  S.roots.push({ name: rootName, handle: rootHandle || null });
+  S.roots.push({ name: rootName, handle: rootHandle || null }); autoPreset(rootName);
   const entries = items.map(it => ({ id: S.nextId++, root: rootName, rel: it.rel, name: it.name, parent: it.parent || null, fileHandle: it.fileHandle || null, getFile: it.getFile || null, size: it.size, mtime: it.mtime, sum: null, flags: [],
     cacheKey: rootName + '|' + it.rel + '|' + it.size + '|' + it.mtime + '|v' + CFG.VERSION }));
   S.entries.push(...entries);
