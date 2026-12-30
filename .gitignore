@@ -60,3 +60,32 @@ Training/norm_dataset*/*
 *.slxc
 slprj/
 __pycache__/
+
+# Ground station: session logs
+Ground_Station/Logs/
+
+# Archives: the raw data sets are several GB, GitHub refuses files above 100 MB
+*.rar
+*.7z
+
+# --- added 2026-12-30: the V5 chain is published (models, parameters, trained network, sample data) ---
+!Quad_Pay_SMC_Adaptive_TCN_V2.slx
+!Quad_Pay_SMC_Adaptive_TCN_GCS.slx
+!Collect__Quad_Pay_SMC_Adaptive_TCN_V3.slx
+!InitParam_v2.m
+!InitParamGcs.m
+!Collect__InitParam_V5.m
+!simulink_run_callbacks.m
+!tcn_run_callback.m
+!collect_log.m
+!update_x500_payload_sdf.m
+!+bus_conv_fcns/
+!+bus_conv_fcns/**/*.m
+!Training/checkpoints_v5/
+!Training/checkpoints_v5_nophys/
+!Training/checkpoints_v5*/*.pt
+!Training/checkpoints_v5*/*.onnx
+!Training/checkpoints_v5*/*.npz
+Training/checkpoints_v5*/figures/*.pdf
+!Deploy/tcn_deploy_v5*/*.onnx
+!Deploy/tcn_deploy_v5*/*.npz
